@@ -129,8 +129,11 @@ struct SocketServerTests {
         let client = try TestClient.connect(to: path)
         defer { client.close() }
         client.send(line: String(decoding: try IPCMessage.encode(helloMessage()), as: UTF8.self))
-        let reply = try client.readLine()
-        #expect(try IPCMessage.decode(Data((reply ?? "").utf8)).type == .helloAck)
+        guard let reply = try client.readLine() else {
+            Issue.record("expected reply from hello message")
+            return
+        }
+        #expect(try IPCMessage.decode(Data(reply.utf8)).type == .helloAck)
     }
 
     @Test func perConnectionIsolation() throws {
@@ -152,10 +155,13 @@ struct SocketServerTests {
         client1.send(line: String(decoding: try IPCMessage.encode(sessionMessage(id: "m-1")), as: UTF8.self))
         client2.send(line: String(decoding: try IPCMessage.encode(sessionMessage(id: "m-2")), as: UTF8.self))
 
-        let reply1 = try client1.readLine()
-        let reply2 = try client2.readLine()
-        let ack1 = try IPCMessage.decode(Data((reply1 ?? "").utf8))
-        let ack2 = try IPCMessage.decode(Data((reply2 ?? "").utf8))
+        guard let reply1 = try client1.readLine(),
+              let reply2 = try client2.readLine() else {
+            Issue.record("expected replies from client1 and client2")
+            return
+        }
+        let ack1 = try IPCMessage.decode(Data(reply1.utf8))
+        let ack2 = try IPCMessage.decode(Data(reply2.utf8))
         #expect(ack1.type == .ack)
         #expect(ack2.type == .ack)
         guard case .ack(let p1) = ack1.payload, case .ack(let p2) = ack2.payload else {

@@ -163,8 +163,9 @@ struct IPCMessage: Codable, Equatable, Sendable {
 
         let rawTimestamp = (try? container.decode(String.self, forKey: .timestamp)) ?? ""
         let iso8601 = ISO8601DateFormatter()
-        guard let parsed = iso8601.date(from: rawTimestamp),
-              iso8601.string(from: parsed) == rawTimestamp else {
+        let iso8601Ms = ISO8601DateFormatter()
+        iso8601Ms.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let parsed = iso8601.date(from: rawTimestamp) ?? iso8601Ms.date(from: rawTimestamp) else {
             throw IPCMessageError.malformedTimestamp
         }
         timestamp = parsed

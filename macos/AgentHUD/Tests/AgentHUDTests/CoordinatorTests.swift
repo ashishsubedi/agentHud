@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import AgentHUD
 
+@Suite(.serialized)
 @MainActor
 struct CoordinatorTests {
     private func makeBase() throws -> URL {

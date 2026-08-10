@@ -146,6 +146,13 @@ struct ProtocolTests {
         #expect(message.type == .sessionUpdated)
     }
 
+    @Test func parsesIso8601WithFractionalSeconds() throws {
+        let json = #"{"version":1,"id":"msg-1","type":"hello","timestamp":"2026-08-10T23:48:09.123Z","agent":"opencode","payload":{"clientId":"c1","pid":100,"agentVersion":"1.0"}}"#
+        let message = try IPCMessage.decode(Data(json.utf8))
+        #expect(message.type == .hello)
+        #expect(message.timestamp.timeIntervalSince1970 > 0)
+    }
+
     @Test func malformedTimestampRejected() throws {
         let data = try Self.mutatedJSON(Self.fixture("hello"), set: "timestamp", to: "2026-02-30T25:61:00Z")
         #expect(throws: IPCMessageError.malformedTimestamp) {
