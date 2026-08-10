@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** M0, M1, M2, M3, M4, M5, M6 complete — Real permission round trip end-to-end integration verified (2026-08-11). Ready for M7.
+> **Status:** M0, M1, M2, M3, M4, M5, M6, M7 complete — Multi-session isolation & concurrent socket connection management verified (2026-08-11). Ready for M8.
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -1888,6 +1888,8 @@ Agent HUD itself must never execute the command.
 ---
 
 # 49. Milestone 7 — Multiple Sessions
+
+> **Status: COMPLETE (2026-08-11).** Passed concurrent multi-session isolation suite (3 parallel sessions, session-specific permission routing, and selective disconnect cleanup).
 
 Run:
 
