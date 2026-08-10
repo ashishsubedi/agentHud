@@ -84,6 +84,10 @@ struct IPCMessage: Codable, Equatable, Sendable {
         case permissionRequested(PermissionRequestedPayload)
         case permissionResolve(PermissionResolvePayload)
         case ack(AckPayload)
+
+        static var sessionEnded: Payload {
+            .sessionEnded(SessionEndedPayload())
+        }
     }
 
     var version: Int

@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** M0, M1, M2 complete — POSIX Unix socket, framing, protocol & fake-agent harness verified (2026-08-11). Ready for M3.
+> **Status:** M0, M1, M2, M3 complete — SessionStore, Coordinator, SwiftUI HUD views verified (2026-08-11). Ready for M4.
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -1652,6 +1652,8 @@ disconnect
 ---
 
 # 45. Milestone 3 — State & HUD
+
+> **Status: COMPLETE (2026-08-11).** Passed SessionStore state machine, AgentHUDCoordinator wiring, SwiftUI HUDView, SessionListView, and PermissionView.
 
 Implement:
 

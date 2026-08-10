@@ -1,0 +1,95 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class SessionStore {
+    var sessions: [String: AgentSession] = [:]
+    var permissions: [String: PermissionRequest] = [:]
+
+    init() {}
+
+    var statusIconName: String {
+        if permissions.values.contains(where: { $0.state == .pending }) {
+            return "exclamationmark.shield.fill"
+        } else if !sessions.isEmpty {
+            return "shield.fill"
+        } else {
+            return "shield"
+        }
+    }
+
+    func handleMessage(_ message: IPCMessage, connectionID: SocketServer.ConnectionID) {
+        switch message.payload {
+        case .sessionStarted(let payload):
+            guard let sessionId = message.sessionId else { return }
+            let session = AgentSession(
+                sessionId: sessionId,
+                agent: message.agent,
+                displayName: payload.displayName,
+                projectPath: payload.projectPath ?? "",
+                status: .idle,
+                currentTool: nil,
+                connectionID: connectionID,
+                lastUpdated: message.timestamp
+            )
+            sessions[sessionId] = session
+
+        case .sessionUpdated(let payload):
+            guard let sessionId = message.sessionId, var session = sessions[sessionId] else { return }
+            let status = SessionStatus(rawValue: payload.status) ?? .idle
+            session.status = status
+            session.currentTool = payload.currentTool
+            session.lastUpdated = message.timestamp
+            sessions[sessionId] = session
+
+        case .sessionEnded:
+            guard let sessionId = message.sessionId else { return }
+            sessions.removeValue(forKey: sessionId)
+            for (key, permission) in permissions {
+                if permission.sessionId == sessionId && permission.state == .pending {
+                    permissions[key]?.state = .cancelled
+                }
+            }
+
+        case .permissionRequested(let payload):
+            if permissions[payload.permissionId] != nil {
+                return
+            }
+            let request = PermissionRequest(
+                permissionId: payload.permissionId,
+                sessionId: message.sessionId ?? "",
+                tool: payload.tool,
+                description: payload.description,
+                command: payload.command,
+                workingDirectory: payload.workingDirectory,
+                state: .pending,
+                timestamp: message.timestamp,
+                connectionID: connectionID
+            )
+            permissions[payload.permissionId] = request
+
+        case .permissionResolve(let payload):
+            guard var request = permissions[payload.permissionId] else { return }
+            switch payload.decision {
+            case .approve:
+                request.state = .approved
+            case .deny:
+                request.state = .denied
+            }
+            permissions[payload.permissionId] = request
+
+        case .hello, .helloAck, .ack:
+            break
+        }
+    }
+
+    func handleConnectionDisconnected(connectionID: SocketServer.ConnectionID) {
+        for (key, permission) in permissions {
+            if permission.connectionID == connectionID && permission.state == .pending {
+                permissions[key]?.state = .expired
+            }
+        }
+        sessions = sessions.filter { $0.value.connectionID != connectionID }
+    }
+}
