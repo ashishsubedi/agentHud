@@ -213,6 +213,8 @@ Every task handed to a subagent is completed like this:
 4. Commits are conventional (`feat|fix|docs|test:` prefix), subject
    ≤ 50 chars, one logical change per commit.
 
+Note: Make sure to let subagent tell to use caveman + ponytail skills if required
+
 Delegation notes:
 
 - `cavecrew-builder` for surgical edits (≤2 files, scope known)
