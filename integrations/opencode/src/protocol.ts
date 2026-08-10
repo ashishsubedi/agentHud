@@ -1,0 +1,64 @@
+export interface MessageEnvelope<T = Record<string, unknown>> {
+  version: 1;
+  id: string;
+  type: string;
+  timestamp: string;
+  agent: string;
+  sessionId?: string;
+  payload: T;
+}
+
+export interface HelloPayload {
+  clientId: string;
+  pid: number;
+  agentVersion: string;
+}
+
+export interface HelloAckPayload {
+  serverVersion: string;
+}
+
+export interface AckPayload {
+  messageId: string;
+  success: boolean;
+  error?: string;
+}
+
+export interface SessionStartedPayload {
+  projectPath: string;
+  displayName: string;
+}
+
+export interface SessionUpdatedPayload {
+  status: 'idle' | 'working';
+  currentTool?: string;
+}
+
+export interface PermissionRequestedPayload {
+  permissionId: string;
+  tool: string;
+  description?: string;
+  command?: string;
+  workingDirectory?: string;
+}
+
+export interface PermissionResolvePayload {
+  permissionId: string;
+  decision: 'approve' | 'deny';
+}
+
+export function encodeMessage(msg: MessageEnvelope): string {
+  return JSON.stringify(msg) + '\n';
+}
+
+export function parseMessage(line: string): MessageEnvelope | null {
+  try {
+    const parsed = JSON.parse(line);
+    if (parsed && typeof parsed === 'object' && parsed.version === 1 && typeof parsed.type === 'string') {
+      return parsed as MessageEnvelope;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

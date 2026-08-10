@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** M0, M1, M2, M3, M4 complete — Permission state machine, HUD action resolution & NotificationManager verified (2026-08-11). Ready for M5.
+> **Status:** M0, M1, M2, M3, M4, M5 complete — OpenCode TypeScript adapter plugin & HTTP reply API integration verified (2026-08-11). Ready for M6.
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -1754,6 +1754,8 @@ HUD still provides Approve/Deny
 ---
 
 # 47. Milestone 5 — OpenCode Adapter
+
+> **Status: COMPLETE (2026-08-11).** Passed TypeScript protocol encoder/decoder, socket client backoff reconnect, permission.asked event handler, and HTTP reply API translation (`postSessionIdPermissionsPermissionId`).
 
 Implement:
 
