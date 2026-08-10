@@ -1,0 +1,2295 @@
+# Agent HUD — V1 Final Implementation Plan
+
+> **Status:** M0 complete — permission gate **PASSED** (2026-08-11). Ready for M1.
+> **Version:** V1
+> **Target:** macOS 14+ / OpenCode
+> **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
+>
+> **M0 findings:** see `docs/M0_FINDINGS.md`. Key resolutions in §19, §27-28, §33-35, §42, §47.
+
+---
+
+# 1. Project Goal
+
+Build a native macOS menu bar application called **Agent HUD** that observes OpenCode sessions and provides a native UI for permission requests.
+
+The user's existing workflow remains unchanged:
+
+```text
+Ghostty
+├── OpenCode session 1
+├── OpenCode session 2
+└── OpenCode session 3
+```
+
+Agent HUD does **not**:
+
+* launch OpenCode
+* wrap OpenCode
+* launch Ghostty
+* inject terminal keystrokes
+* scrape terminal output
+* execute commands
+* replace OpenCode's TUI
+
+Instead:
+
+```text
+┌──────────────────────┐
+│      Ghostty         │
+│                      │
+│   OpenCode           │
+│      │               │
+│      │ Plugin        │
+│      ▼               │
+└──────┼───────────────┘
+       │
+       │ Unix Domain Socket
+       ▼
+┌─────────────────────────────┐
+│       Agent HUD.app         │
+│                             │
+│  Session State              │
+│       │                     │
+│       ├── Menu Bar HUD      │
+│       └── Notifications     │
+│                             │
+└─────────────────────────────┘
+```
+
+### V1 success criterion
+
+The user runs OpenCode normally in Ghostty.
+
+When OpenCode requests permission:
+
+```text
+OpenCode
+   ↓
+permission request
+   ↓
+Agent HUD
+   ↓
+macOS notification
+   ↓
+[ Deny ] [ Approve ]
+   ↓
+OpenCode receives decision
+   ↓
+OpenCode continues
+```
+
+If notifications are unavailable, the same request must remain actionable from the Agent HUD menu bar popover.
+
+---
+
+# 2. Core Principles
+
+## Principle 1 — Agent HUD is optional
+
+If Agent HUD is not installed, closed, crashed, or unavailable:
+
+* OpenCode continues to work normally.
+* OpenCode's normal TUI permission mechanism remains available.
+* The plugin must not make Agent HUD a hard dependency.
+* IPC failures must fail gracefully.
+
+Agent HUD is an enhancement, never a requirement.
+
+---
+
+## Principle 2 — Never control the terminal
+
+Agent HUD must never:
+
+* inject keyboard input
+* manipulate Ghostty
+* use AppleScript to control Ghostty
+* scrape terminal output
+* launch OpenCode
+* discover sessions by inspecting terminal windows
+
+All integration occurs through the OpenCode plugin API.
+
+---
+
+## Principle 3 — Agent-agnostic core
+
+The Swift application must contain no OpenCode-specific implementation.
+
+The Swift side deals only with generic concepts:
+
+```text
+Agent
+Session
+Status
+Permission
+Decision
+Connection
+```
+
+OpenCode-specific logic belongs exclusively under:
+
+```text
+integrations/opencode/
+```
+
+Future integrations should be implemented as adapters:
+
+```text
+integrations/
+├── opencode/
+├── codex/       # future
+├── claude/      # future
+├── agy/         # future
+├── pi/          # future
+└── grok/        # future
+```
+
+V1 implements OpenCode only.
+
+---
+
+# 3. Repository Structure
+
+```text
+agent-hud/
+│
+├── README.md
+├── Makefile
+│
+├── macos/
+│   └── AgentHUD/
+│       ├── Package.swift
+│       │
+│       ├── Sources/
+│       │   ├── App/
+│       │   │   ├── AgentHUDApp.swift
+│       │   │   └── AppDelegate.swift
+│       │   │
+│       │   ├── Models/
+│       │   │   ├── AgentSession.swift
+│       │   │   ├── AgentEvent.swift
+│       │   │   └── PermissionRequest.swift
+│       │   │
+│       │   ├── IPC/
+│       │   │   ├── SocketServer.swift
+│       │   │   ├── IPCMessage.swift
+│       │   │   └── IPCConnection.swift
+│       │   │
+│       │   ├── State/
+│       │   │   └── SessionStore.swift
+│       │   │
+│       │   ├── Notifications/
+│       │   │   └── NotificationManager.swift
+│       │   │
+│       │   ├── UI/
+│       │   │   ├── HUDView.swift
+│       │   │   ├── SessionListView.swift
+│       │   │   ├── PermissionView.swift
+│       │   │   └── SettingsView.swift
+│       │   │
+│       │   └── Coordinator/
+│       │       └── AgentHUDCoordinator.swift
+│       │
+│       └── Tests/
+│
+├── integrations/
+│   └── opencode/
+│       ├── package.json
+│       ├── tsconfig.json
+│       └── src/
+│           ├── index.ts
+│           ├── protocol.ts
+│           └── client.ts
+│
+├── protocol/
+│   └── README.md
+│
+└── scripts/
+    ├── dev-install.sh
+    └── fake-agent.ts
+```
+
+Use Swift Package Manager rather than an `.xcodeproj` for V1.
+
+Do not add:
+
+* database
+* third-party Swift dependencies
+* cloud infrastructure
+* telemetry
+* authentication service
+* Homebrew packaging
+* CLI companion
+
+---
+
+# 4. Technology Stack
+
+## macOS
+
+* Swift
+* SwiftUI
+* AppKit where necessary
+* macOS 14+ Sonoma
+* `MenuBarExtra`
+* `UserNotifications`
+* POSIX/BSD Unix domain sockets
+* Swift Concurrency
+* `os.Logger`
+* non-sandboxed application
+
+## OpenCode
+
+* TypeScript
+* `@opencode-ai/plugin`
+* Bun/OpenCode plugin runtime
+* Unix domain socket client
+
+No third-party Swift networking library is required for V1.
+
+---
+
+# 5. Application Configuration
+
+Agent HUD is a menu bar background application.
+
+Configure:
+
+```text
+LSUIElement = true
+```
+
+The application must:
+
+* appear in the menu bar
+* not appear in the Dock
+* not appear in the normal application switcher
+
+The application is **non-sandboxed**.
+
+### Why non-sandboxed?
+
+The OpenCode plugin and Agent HUD need to communicate through:
+
+```text
+~/Library/Application Support/AgentHUD/agent-hud.sock
+```
+
+A sandboxed application may relocate Application Support into its container, complicating external IPC.
+
+V1 intentionally avoids that complexity.
+
+---
+
+# 6. IPC Architecture
+
+Agent HUD and the OpenCode plugin communicate through a Unix domain socket:
+
+```text
+~/Library/Application Support/AgentHUD/agent-hud.sock
+```
+
+Directory:
+
+```text
+~/Library/Application Support/AgentHUD/
+```
+
+must have permissions:
+
+```text
+0700
+```
+
+The socket itself should also be restricted appropriately.
+
+Only local same-user processes should be able to communicate with Agent HUD.
+
+---
+
+# 7. Unix Socket Implementation
+
+Use POSIX/BSD sockets:
+
+```text
+socket(AF_UNIX, SOCK_STREAM, 0)
+bind()
+listen()
+accept()
+read()
+write()
+```
+
+Do not use Network.framework for the Unix socket.
+
+`NWListener` does not provide Unix domain socket support.
+
+Do not introduce SwiftNIO for V1.
+
+The IPC volume is extremely low, so POSIX sockets wrapped with Swift concurrency are sufficient.
+
+---
+
+# 8. Socket Server Lifecycle
+
+On application startup:
+
+1. Create:
+
+```text
+~/Library/Application Support/AgentHUD/
+```
+
+2. Ensure permissions are `0700`.
+3. Check whether the socket path already exists.
+4. Determine whether it belongs to a currently running Agent HUD process.
+5. Only remove the socket if it is stale.
+6. Create `AF_UNIX` socket.
+7. Bind.
+8. Listen.
+9. Start accept loop.
+
+Never blindly delete a socket that could belong to a live Agent HUD instance.
+
+On shutdown:
+
+1. Stop accepting connections.
+2. Close active connections.
+3. Remove the socket file if owned by this process.
+4. Exit cleanly.
+
+---
+
+# 9. Message Framing
+
+Use newline-delimited JSON:
+
+```text
+{"version":1,"type":"session.started",...}\n
+{"version":1,"type":"session.updated",...}\n
+```
+
+Each JSON message occupies exactly one line.
+
+### Security limits
+
+Implement a maximum message size for V1.
+
+Recommended:
+
+```text
+MAX_MESSAGE_SIZE = 64 KiB
+```
+
+If a message exceeds the limit:
+
+* reject it
+* log the validation failure
+* close the connection if appropriate
+
+Never allow an unbounded read buffer.
+
+---
+
+# 10. Protocol
+
+All normal messages use this envelope:
+
+```json
+{
+  "version": 1,
+  "id": "uuid",
+  "type": "<message-type>",
+  "timestamp": "ISO-8601",
+  "agent": "opencode",
+  "sessionId": "session-id",
+  "payload": {}
+}
+```
+
+---
+
+# 11. Protocol Message Types
+
+V1 intentionally keeps the protocol small.
+
+## Lifecycle
+
+```text
+hello
+hello.ack
+session.started
+session.updated
+session.ended
+```
+
+## Permission
+
+```text
+permission.requested
+permission.resolve
+```
+
+## Acknowledgement
+
+```text
+ack
+```
+
+Therefore the protocol contains eight logical message types.
+
+Do not add:
+
+* heartbeat
+* tool.started
+* tool.completed
+* subagent events
+* error event
+* telemetry
+* history events
+
+unless explicitly required later.
+
+---
+
+# 12. Handshake
+
+When the plugin connects:
+
+```json
+{
+  "type": "hello",
+  "version": 1,
+  "agent": "opencode",
+  "agentVersion": "1.2.3",
+  "clientId": "uuid",
+  "pid": 12345
+}
+```
+
+Agent HUD responds:
+
+```json
+{
+  "type": "hello.ack",
+  "version": 1,
+  "serverVersion": "0.1.0"
+}
+```
+
+If protocol versions are incompatible:
+
+* reject the connection
+* log the reason
+* do not crash the application
+
+---
+
+# 13. ACK Protocol
+
+For every accepted inbound message requiring acknowledgement:
+
+```json
+{
+  "version": 1,
+  "type": "ack",
+  "messageId": "original-message-id",
+  "success": true
+}
+```
+
+For validation failure:
+
+```json
+{
+  "version": 1,
+  "type": "ack",
+  "messageId": "original-message-id",
+  "success": false,
+  "error": "unknown permission ID"
+}
+```
+
+ACK errors are protocol-level errors.
+
+Do not introduce a separate `error` message in V1.
+
+---
+
+# 14. Session Protocol
+
+## session.started
+
+```json
+{
+  "version": 1,
+  "id": "uuid",
+  "type": "session.started",
+  "timestamp": "2026-08-11T00:00:00Z",
+  "agent": "opencode",
+  "sessionId": "abc123",
+  "payload": {
+    "projectPath": "/Users/example/project",
+    "displayName": "my-project"
+  }
+}
+```
+
+## session.updated
+
+```json
+{
+  "version": 1,
+  "id": "uuid",
+  "type": "session.updated",
+  "timestamp": "2026-08-11T00:00:01Z",
+  "agent": "opencode",
+  "sessionId": "abc123",
+  "payload": {
+    "status": "working",
+    "currentTool": "bash"
+  }
+}
+```
+
+Tool information belongs inside `session.updated`.
+
+## session.ended
+
+```json
+{
+  "version": 1,
+  "id": "uuid",
+  "type": "session.ended",
+  "timestamp": "2026-08-11T00:05:00Z",
+  "agent": "opencode",
+  "sessionId": "abc123",
+  "payload": {}
+}
+```
+
+---
+
+# 15. Permission Protocol
+
+## permission.requested
+
+```json
+{
+  "version": 1,
+  "id": "request-uuid",
+  "type": "permission.requested",
+  "timestamp": "2026-08-11T00:00:00Z",
+  "agent": "opencode",
+  "sessionId": "abc123",
+  "payload": {
+    "permissionId": "per_123456",
+    "tool": "bash",
+    "description": "OpenCode wants to execute a command.",
+    "command": "rm -rf node_modules",
+    "workingDirectory": "/Users/example/project"
+  }
+}
+```
+
+The Swift UI must treat these fields generically.
+
+Known examples include:
+
+```text
+bash
+edit
+read
+task
+webfetch
+websearch
+```
+
+Do not hard-code this list into the protocol.
+
+### OpenCode mapping (verified, opencode 1.18.16)
+
+Verified source event (`permission.asked`):
+
+```json
+{
+  "type": "permission.asked",
+  "properties": {
+    "id": "per_...",
+    "sessionID": "ses_...",
+    "permission": "bash",
+    "patterns": ["echo M0-observed"],
+    "metadata": { "command": "echo M0-observed" },
+    "always": ["echo *"],
+    "tool": { "messageID": "msg_...", "callID": "call_..." }
+  }
+}
+```
+
+Mapping rules:
+
+| `permission.requested` field | Source (live `permission.asked` properties) |
+|:-----------------------------|:--------------------------------------------|
+| `sessionId`                  | `properties.sessionID` (`ses_...`)          |
+| `payload.permissionId`       | `properties.id` (`per_...`)                 |
+| `payload.tool`               | `properties.permission`                     |
+| `payload.command`            | `properties.metadata.command`               |
+| `payload.workingDirectory`   | project dir from the session (no live field — translate from session context at the adapter) |
+
+**Dedup rule:** dedup by `permissionId` only, never by `patterns` or command
+text. A repeated identical command is a new `permission.asked` with a new
+`permissionId` (new `callID`). Verified: the `always` array hints which
+patterns a future "Always" choice would cover — unused in V1.
+
+---
+
+# 16. Permission Resolution
+
+Agent HUD sends:
+
+```json
+{
+  "version": 1,
+  "id": "decision-uuid",
+  "type": "permission.resolve",
+  "timestamp": "2026-08-11T00:00:01Z",
+  "agent": "opencode",
+  "sessionId": "abc123",
+  "payload": {
+    "permissionId": "per_123456",
+    "decision": "approve"
+  }
+}
+```
+
+Valid V1 decisions:
+
+```text
+approve
+deny
+```
+
+### OpenCode resolution mapping (verified)
+
+The adapter translates a decision into the OpenCode HTTP reply API:
+
+| HUD decision | HTTP body `response` | Core effect (verified 1.18.16) |
+|:-------------|:---------------------|:-------------------------------|
+| `approve`    | `"once"`             | Command executes; next different command asks again |
+| `deny`       | `"reject"`           | Tool fails: `The user rejected permission to use this specific tool call.` |
+
+Endpoint (Swagger-verified): `POST /session/{id}/permissions/{permissionID}`,
+body `{ "response": "once" | "always" | "reject" }` → returns `true`.
+Note: the `sessionID` is the OpenCode session (`ses_...`), while
+`permissionID` is the permission id (`per_...`).
+
+`"always"` exists but is not used by V1 (HUD offers only Approve/Deny).
+
+The Swift application never executes the requested command.
+
+It only relays the user's decision.
+
+---
+
+# 17. Permission State Machine
+
+Permission state is:
+
+```text
+pending
+   ├── approved
+   ├── denied
+   ├── expired
+   └── cancelled
+```
+
+No other transitions are allowed.
+
+A terminal state cannot transition again.
+
+For example:
+
+```text
+approved → denied
+```
+
+is invalid.
+
+---
+
+# 18. Race Conditions
+
+## Duplicate request
+
+If the same `permissionId` is received twice:
+
+```text
+ignore duplicate
+```
+
+Do not create two permission entries.
+
+---
+
+## Notification + popover race
+
+If the user clicks:
+
+```text
+Approve
+```
+
+in the notification while simultaneously clicking:
+
+```text
+Deny
+```
+
+in the HUD:
+
+> The first valid resolution wins.
+
+The second action becomes a no-op.
+
+---
+
+## Session termination
+
+If:
+
+```text
+session.ended
+```
+
+arrives:
+
+```text
+pending → cancelled
+```
+
+for every pending permission belonging to that session.
+
+---
+
+## Connection termination
+
+If the plugin connection disappears while permissions are pending:
+
+```text
+pending → expired
+```
+
+for permissions owned by that connection.
+
+The HUD must never retain actionable permissions for a dead agent connection.
+
+---
+
+# 19. Permission Timeout
+
+**M0 answer (verified on 1.18.16):** OpenCode has **no permission timeout**.
+A pending `permission.asked` remains pending indefinitely — until replied,
+the session ends, or the process exits. Agent HUD therefore imposes no
+independent expiry for UI convenience.
+
+### HUD bridge timeout (plugin side)
+
+When the plugin cannot deliver a permission request to Agent HUD (socket
+down, HUD gone), it must **not** invent a default decision. Verified
+behavior makes this safe:
+
+- The TUI permission dialog stays visible until the core resolves the
+  request.
+- The plugin's HTTP reply is what dismisses the dialog — no reply, no
+  dismissal.
+
+Therefore the failure policy is:
+
+```text
+HUD unreachable while a permission is pending
+        ↓
+plugin stops forwarding (does nothing)
+        ↓
+request stays pending in OpenCode core
+        ↓
+TUI dialog remains the user's normal path
+```
+
+The plugin must never leave OpenCode permanently waiting because Agent HUD
+disappeared **after** a reply was in flight; a reply is only sent once the
+user made a decision in the HUD or the HUD connection is confirmed.
+Explicit plugin-side timeout values are not required by V1 beyond socket
+connect timeouts (see §37).
+
+---
+
+# 20. Agent Status
+
+V1 uses exactly four agent statuses:
+
+```swift
+enum AgentStatus: String, Codable {
+    case working
+    case idle
+    case waitingForPermission
+    case error
+}
+```
+
+Do not add:
+
+```text
+starting
+disconnected
+```
+
+Connection status is tracked separately.
+
+---
+
+# 21. AgentSession
+
+```swift
+struct AgentSession: Identifiable {
+    let id: String
+    let agent: String
+    let projectPath: String?
+    var displayName: String
+    var status: AgentStatus
+    var startedAt: Date
+    var lastActivityAt: Date
+    var currentTool: String?
+}
+```
+
+Do not add:
+
+```text
+parentId
+subagents
+tree structure
+```
+
+to V1.
+
+Subagent support is explicitly deferred.
+
+---
+
+# 22. SessionStore
+
+`SessionStore` owns all in-memory application state.
+
+Recommended design:
+
+```text
+IPC
+ ↓
+Coordinator
+ ↓
+SessionStore
+ ↓
+SwiftUI
+```
+
+The store must handle:
+
+* session creation
+* session updates
+* session termination
+* permission creation
+* permission resolution
+* duplicate detection
+* stale permission rejection
+
+Use Swift concurrency appropriately.
+
+An actor is preferred if it simplifies synchronization.
+
+---
+
+# 23. Menu Bar UI
+
+Use:
+
+```swift
+MenuBarExtra
+```
+
+with:
+
+```text
+.window
+```
+
+style.
+
+If `.window` becomes impractical due to focus or sizing behavior, use an AppKit `NSPanel`.
+
+Do not prematurely replace `MenuBarExtra`.
+
+---
+
+# 24. Menu Bar States
+
+## No sessions
+
+```text
+dim/outline icon
+```
+
+## Sessions connected, idle
+
+```text
+normal icon
+```
+
+## Session working
+
+```text
+normal icon
+```
+
+## Permission pending
+
+```text
+attention/badge icon
+```
+
+The permission state takes precedence over normal activity.
+
+---
+
+# 25. HUD UI
+
+Example:
+
+```text
+┌─────────────────────────────────────┐
+│ Agent HUD                       ⚙  │
+├─────────────────────────────────────┤
+│                                     │
+│ ● OpenCode · my-api · Working       │
+│                                     │
+│ ● OpenCode · frontend · Idle        │
+│                                     │
+│ ⚠ OpenCode · backend                │
+│   Permission required               │
+│                                     │
+│   bash: npm install                 │
+│   /Users/me/backend                 │
+│                                     │
+│   [ Deny ]              [ Approve ] │
+│                                     │
+└─────────────────────────────────────┘
+```
+
+The popover must always show pending permissions.
+
+---
+
+# 26. Permission UI Priority
+
+The **MenuBarExtra popover is the primary permission UI.**
+
+Notifications are secondary.
+
+This is important.
+
+Even if:
+
+* notifications are denied
+* Focus mode suppresses notifications
+* notification delivery fails
+* notification behavior is configured as banners
+* the notification disappears
+
+the user must still be able to:
+
+```text
+click Agent HUD
+    ↓
+see pending permission
+    ↓
+Approve / Deny
+```
+
+The application must never depend exclusively on notifications.
+
+---
+
+# 27. Notifications
+
+Use:
+
+```swift
+UNUserNotificationCenter
+```
+
+Register:
+
+```text
+PERMISSION
+```
+
+category with:
+
+```text
+Approve
+Deny
+```
+
+Example:
+
+```text
+OpenCode · my-project
+
+bash: rm -rf node_modules
+/Users/me/project
+
+[ Deny ] [ Approve ]
+```
+
+Use the `permissionId` as the notification request identifier.
+
+### macOS 26 signing requirement (verified)
+
+On macOS 26 (Tahoe), `requestAuthorization` fails immediately with
+`UNErrorDomain Code=1 "Notifications are not allowed for this application"`
+unless the app is signed with a **Developer ID certificate (notarization
+recommended)**. Ad-hoc signing, a trusted self-signed identity, and an
+Apple Development certificate all fail, and the app never appears in
+System Settings → Notifications.
+
+**Workaround for local builds:** the user can manually enable notifications
+for the app in System Settings → Notifications once it has launched; after
+that, `requestAuthorization` returns granted and delivery + action
+callbacks work (verified end-to-end, including the Approve button
+identifier).
+
+**Consequences:**
+
+- Distribution packaging requires Developer ID/notarized signing (was
+  previously deferred — now a hard requirement for the notification
+  feature).
+- The popover remains the primary, mandatory UI (§26, §28).
+- `scripts/dev-install.sh` must print a one-line instruction to enable
+  notifications manually in System Settings when authorization is denied
+  (macOS 26 + local signing), instead of nagging.
+
+---
+
+# 28. Notification Authorization
+
+On first launch:
+
+1. Configure notification categories.
+2. Request notification authorization.
+3. Inspect authorization state.
+4. If notifications are unavailable, inform the user non-intrusively inside the HUD.
+5. Do not repeatedly nag the user.
+6. Continue functioning normally without notifications.
+7. (macOS 26, non-Developer-ID builds) surface a one-time hint: "Enable
+   notifications for Agent HUD in System Settings → Notifications" —
+   `UNErrorDomain Code=1` means the app was never registered.
+
+The HUD remains fully usable without notification permission.
+
+---
+
+# 29. Notification Action Handling
+
+When a notification action arrives:
+
+1. Extract `permissionId`.
+2. Look up the permission in `SessionStore`.
+3. Verify it is still `pending`.
+4. Verify its session/connection is still valid.
+5. Resolve the permission.
+6. Send `permission.resolve`.
+7. Remove/update the corresponding notification.
+8. Ignore stale requests.
+
+The notification callback must be safe if the application was previously inactive.
+
+---
+
+# 30. Logging
+
+Use unified macOS logging only.
+
+Example:
+
+```swift
+extension Logger {
+    static let ipc =
+        Logger(subsystem: "com.agenthud.app", category: "IPC")
+
+    static let state =
+        Logger(subsystem: "com.agenthud.app", category: "State")
+
+    static let notification =
+        Logger(subsystem: "com.agenthud.app", category: "Notification")
+}
+```
+
+Do not use:
+
+```text
+print()
+custom log files
+Application Support/*.log
+```
+
+Sensitive command contents should not appear at normal log levels.
+
+Use `.debug` for detailed payload information.
+
+---
+
+# 31. Persistence
+
+V1 has no database.
+
+All runtime state is in memory.
+
+Application Support may contain:
+
+```text
+~/Library/Application Support/AgentHUD/
+    agent-hud.sock
+    config.json       # future
+```
+
+Do not persist:
+
+* sessions
+* permission history
+* commands
+* events
+* telemetry
+
+---
+
+# 32. OpenCode Plugin Architecture
+
+The plugin is a thin adapter:
+
+```text
+OpenCode
+   │
+   │ event bus / permission API
+   ▼
+OpenCode Adapter
+   │
+   │ generic Agent HUD protocol
+   ▼
+Unix Socket
+   │
+   ▼
+Agent HUD
+```
+
+The adapter is responsible for:
+
+* discovering OpenCode session information
+* observing relevant events
+* translating OpenCode events to generic Agent HUD messages
+* receiving permission decisions
+* applying decisions to OpenCode
+* maintaining the socket connection
+
+The adapter must not contain UI logic.
+
+---
+
+# 33. Critical OpenCode Constraint
+
+**M0 resolved (2026-08-11, opencode 1.18.16).**
+
+The **`permission.ask` hook is NOT wired.** Registering it produces no
+calls when a permission prompt is triggered — the core bypasses the hook
+and emits a bus event + TUI prompt instead (matches upstream GitHub Issue
+#7006). The SDK type exists in `@opencode-ai/plugin` 1.15.0 but is dead at
+runtime. Do not depend on it.
+
+The verified mechanism that works:
+
+```text
+OpenCode permission pending
+        ↓
+plugin observes permission.asked (event hook)
+        ↓
+plugin forwards to Agent HUD (permission.requested via socket)
+        ↓
+user chooses Approve/Deny in HUD
+        ↓
+plugin calls the HTTP reply API
+        ↓
+OpenCode resolves permission; command executes or fails cleanly
+```
+
+Details in §16 and §47.
+
+---
+
+# 34. OpenCode Permission Gate
+
+**Gate: PASSED (M0, opencode 1.18.16).** Milestone 0 answered:
+
+### A. Does `permission.ask` actually execute?
+
+**No.** Tested with a live bash prompt — the hook never fires. The core
+emits `permission.asked` on the event bus and shows the TUI dialog instead.
+(Matches upstream GitHub Issue #7006.)
+
+### B. Can the plugin programmatically resolve a pending permission?
+
+**Yes.** Verified HTTP API:
+
+```ts
+await client.postSessionIdPermissionsPermissionId({
+  path: { id: sessionID /* ses_... */, permissionID /* per_... */ },
+  body: { response: "once" | "reject" }
+});
+// returns true
+```
+
+### C. Can the plugin resolve the permission by ID?
+
+**Yes.** The `per_...` id from `permission.asked.properties.id` maps
+directly to the pending permission. Replying dismisses the TUI dialog and
+resolves the core state.
+
+### D. Can an event-bus response resolve the actual permission?
+
+**Not needed.** The HTTP reply API is authoritative. Emitting synthetic
+`permission.replied` events was not required and is not part of the design.
+
+### E. Can the underlying Promise be resolved?
+
+**Not needed.** No internal Promise access required; no undocumented
+internals in the V1 architecture.
+
+---
+
+# 35. OpenCode "ask" Permissions
+
+Agent HUD must only handle permissions that OpenCode itself would ask the user about.
+
+Conceptually:
+
+```text
+allow → OpenCode handles itself
+deny  → OpenCode handles itself
+ask   → Agent HUD may handle
+```
+
+Agent HUD must not override OpenCode's configured allow/deny rules.
+
+M0 verified this behavior on the current release:
+
+```text
+allow → OpenCode handles it, no permission.asked event (verified)
+deny  → OpenCode handles it
+ask   → permission.asked fires → Agent HUD may handle
+```
+
+With `permission.bash = "allow"` configured, no event reaches the plugin —
+the HUD stays silent. No extra filtering needed at the adapter.
+
+---
+
+# 36. OpenCode Plugin Failure Behavior
+
+The plugin must be optional.
+
+If Agent HUD is unavailable:
+
+```text
+connect fails
+    ↓
+OpenCode continues
+    ↓
+normal TUI behavior
+```
+
+If Agent HUD disconnects:
+
+```text
+socket disconnected
+    ↓
+pending HUD bridge handling is terminated safely
+    ↓
+normal OpenCode permission behavior is preserved
+```
+
+The plugin must never leave OpenCode permanently waiting because Agent HUD disappeared.
+
+---
+
+# 37. Reconnection
+
+Use exponential backoff:
+
+```text
+1s
+2s
+4s
+8s
+16s
+30s maximum
+```
+
+Add jitter of approximately ±20%.
+
+During disconnection:
+
+* drop non-critical status updates
+* do not build an unbounded queue
+* permission requests must have a bounded handoff window
+* if the HUD cannot receive a permission request safely, preserve OpenCode's native permission behavior
+
+---
+
+# 38. Connection Ownership
+
+Every permission belongs to:
+
+```text
+connection
+    +
+sessionId
+    +
+permissionId
+```
+
+This prevents cross-session resolution.
+
+For example:
+
+```text
+OpenCode A
+  session A
+    permission 123
+
+OpenCode B
+  session B
+    permission 456
+```
+
+An action for `123` must never resolve `456`.
+
+---
+
+# 39. Security Requirements
+
+The application must:
+
+* use Unix domain sockets only
+* use a `0700` socket directory
+* validate every incoming message
+* enforce message-size limits
+* validate protocol version
+* validate permission IDs
+* validate session IDs
+* prevent duplicate resolution
+* reject stale permissions
+* associate permissions with connections
+* never execute commands
+* never invoke shells
+* never invoke Ghostty
+* never perform terminal automation
+
+Agent HUD is a **decision relay**, not an execution engine.
+
+---
+
+# 40. Testing Strategy
+
+## Unit tests
+
+Test:
+
+* protocol decoding
+* protocol encoding
+* invalid message rejection
+* message-size rejection
+* ACK generation
+* session creation
+* session updates
+* session termination
+* permission creation
+* duplicate permission detection
+* valid state transitions
+* invalid state transitions
+* stale permission rejection
+* notification action handling
+
+---
+
+# 41. Fake Agent
+
+Build:
+
+```text
+scripts/fake-agent.ts
+```
+
+before integrating real OpenCode.
+
+It should simulate:
+
+```text
+hello
+   ↓
+hello.ack
+   ↓
+session.started
+   ↓
+session.updated
+   ↓
+permission.requested
+   ↓
+wait
+   ↓
+permission.resolve
+   ↓
+session.ended
+```
+
+This becomes the primary integration test harness for the Swift application.
+
+---
+
+# 42. Milestone 0 — Research & Feasibility
+
+> **Status: COMPLETE (2026-08-11). Gate PASSED — preferred path.**
+> Full detail: `docs/M0_FINDINGS.md`.
+
+### M0a — Inspect actual SDK — DONE
+
+`@opencode-ai/plugin` 1.15.0 installed and read. **Note: SDK types are
+stale relative to the 1.18.16 binary** — the types declare
+`permission.updated` while the binary emits `permission.asked` with a
+different `properties` shape (`metadata`, `always`, `tool`). The adapter
+must be written against live payloads (§15), not the npm types.
+
+---
+
+### M0b — Event discovery — DONE
+
+Observed on a real prompt:
+
+```text
+permission.asked    { id, sessionID, permission, patterns, metadata, always, tool }
+permission.replied  { sessionID, requestID, reply }
+```
+
+No other permission lifecycle events on 1.18.16.
+
+---
+
+### M0c — Permission interception — DONE (gate)
+
+- `permission.ask` hook: **does not fire** (upstream #7006 confirmed).
+- HTTP reply API `POST /session/{id}/permissions/{permissionID}` with
+  `{response: "once"}` → command executes, dialog dismissed.
+- `{response: "reject"}` → tool errors with "The user rejected permission
+  to use this specific tool call." — clean failure path.
+- Both verified end-to-end; delayed reply (5s) also works.
+
+---
+
+### M0d — Ask-tier verification — DONE
+
+`permission.bash = "allow"` in `opencode.json` → command runs, **no**
+`permission.asked` event. Only ask-tier reaches the plugin.
+
+---
+
+### M0e — Timeout behavior — DONE
+
+No permission timeout exists: pending permissions wait indefinitely until
+replied, session ends, or process exits (see §19).
+
+---
+
+### M0f — Plugin lifecycle — DONE
+
+The in-process plugin (Bun runtime, `node:net`) connects, sends `hello`,
+receives the ACK, and holds the connection open for the session lifetime
+(verified 20s+ without client-side drops; server-side persistence is the
+M2 server's job). Disconnect on shutdown verified.
+
+---
+
+### M0g — Swift socket prototype — DONE
+
+POSIX `AF_UNIX` (socket/bind/listen/accept), NDJSON read-per-line, ACK
+reply. Passed two sequential clients and one persistent connection.
+Prototype limit: single-connection accept loop — M2 adds per-connection
+concurrency and the 64 KiB framing limit.
+
+---
+
+### M0h — Notification prototype — DONE
+
+SwiftUI MenuBarExtra (`LSUIElement`) + `UNUserNotificationCenter` +
+PERMISSION category. Verified: auth → delivery → `didReceive` callback
+fires while running as a menu bar accessory, for both the default action
+and the custom **Approve** button identifier. macOS 26 signing caveat in
+§27.
+
+---
+
+### M0i — Document findings — DONE
+
+Written: `docs/M0_FINDINGS.md`. This plan updated accordingly.
+
+---
+
+## M0 Gate
+
+**VERDICT (2026-08-11): PASSED — Preferred.**
+
+### Preferred — VERIFIED
+
+A working programmatic permission round trip exists:
+
+```text
+OpenCode
+ → plugin (permission.asked event)
+ → intercept permission (never rely on permission.ask hook)
+ → external decision (Agent HUD)
+ → plugin (HTTP reply API)
+ → OpenCode resolves permission
+```
+
+Verified on opencode 1.18.16: `"once"` → command executes; `"reject"` →
+tool errors cleanly; TUI dialog dismissed in both cases.
+
+### Acceptable
+
+No upstream patch required (alternative path superseded).
+
+### Failure
+
+Not applicable — viable mechanism exists.
+
+---
+
+# 43. Milestone 1 — Application Skeleton
+
+Build:
+
+```text
+AgentHUD.app
+```
+
+with:
+
+* MenuBarExtra
+* placeholder icon
+* LSUIElement
+* non-sandboxed configuration
+* Application Support directory
+* os.Logger
+* clean shutdown
+
+### Success criterion
+
+```text
+launch
+ ↓
+menu bar icon appears
+ ↓
+no Dock icon
+ ↓
+Console.app shows logs
+ ↓
+clean quit
+```
+
+---
+
+# 44. Milestone 2 — Unix Socket
+
+Implement:
+
+* socket creation
+* stale socket detection
+* bind
+* listen
+* accept
+* connection tracking
+* newline-delimited JSON
+* message-size limits
+* schema validation
+* ACK responses
+* clean disconnect handling
+
+### Success criterion
+
+```text
+fake-agent
+    ↓
+hello
+    ↓
+hello.ack
+    ↓
+session.started
+    ↓
+ack
+    ↓
+disconnect
+```
+
+---
+
+# 45. Milestone 3 — State & HUD
+
+Implement:
+
+```text
+AgentSession
+AgentEvent
+PermissionRequest
+SessionStore
+```
+
+Connect:
+
+```text
+IPC
+ ↓
+SessionStore
+ ↓
+SwiftUI
+```
+
+### Success criterion
+
+Fake agent sends:
+
+```text
+session.started
+```
+
+and the menu bar HUD displays:
+
+```text
+OpenCode · my-project · Idle
+```
+
+Then verify:
+
+```text
+session.updated
+```
+
+updates the UI.
+
+---
+
+# 46. Milestone 4 — Permission UI
+
+Implement:
+
+* permission state machine
+* pending permission UI
+* inline Approve
+* inline Deny
+* menu bar attention state
+* notifications
+* notification actions
+* stale request handling
+* duplicate request handling
+
+### Success criterion
+
+Fake agent sends:
+
+```text
+permission.requested
+```
+
+Result:
+
+```text
+notification appears
+```
+
+User clicks:
+
+```text
+Approve
+```
+
+Fake agent receives:
+
+```text
+permission.resolve
+decision = approve
+```
+
+Then repeat using the HUD popover.
+
+Also test:
+
+```text
+notifications denied
+        ↓
+HUD still provides Approve/Deny
+```
+
+---
+
+# 47. Milestone 5 — OpenCode Adapter
+
+Implement:
+
+```text
+integrations/opencode/
+```
+
+The adapter must:
+
+* connect to Agent HUD
+* send session.started
+* send session.updated
+* send session.ended
+* observe relevant OpenCode events
+* translate permission requests
+* receive permission.resolve
+* resolve OpenCode permissions
+* handle disconnects
+* reconnect safely
+* clean up on shutdown
+
+### Verified wiring (opencode 1.18.16)
+
+Event-hook side (register, do **not** block — the decision arrives
+asynchronously over the socket):
+
+```ts
+app.event("permission.asked", async (event) => {
+  const p = event.properties;
+  forward({ type: "permission.requested",
+            sessionId: p.sessionID,
+            payload: { permissionId: p.id, tool: p.permission,
+                       command: p.metadata?.command } });
+  // return immediately
+});
+```
+
+Decision side (on `permission.resolve` from Agent HUD):
+
+```ts
+await client.postSessionIdPermissionsPermissionId({
+  path: { id: sessionId, permissionID: permissionId },
+  body: { response: decision === "approve" ? "once" : "reject" },
+});
+```
+
+Failure semantics (§19): if the socket to Agent HUD is down, the adapter
+does nothing with incoming `permission.asked` — the request stays pending
+in the OpenCode core and the TUI dialog remains the user's path. Never
+invent a decision.
+
+### SDK staleness guard
+
+The npm `@opencode-ai/plugin` 1.15.0 types lag the binary (they declare
+`permission.updated`; the live event is `permission.asked` with
+`metadata` / `always` / `tool` properties). The adapter must:
+
+* type its own interface matching the **live** payload (§15),
+* use the client method present in the installed SDK
+  (`postSessionIdPermissionsPermissionId` on 1.15.0),
+* log a clear error if the live event shape no longer matches (easy to
+  spot when `metadata` or `id` resolve to `undefined`).
+
+### Success criterion
+
+Running OpenCode produces:
+
+```text
+OpenCode
+   ↓
+Agent HUD
+   ↓
+session displayed
+```
+
+---
+
+# 48. Milestone 6 — Real Permission Round Trip
+
+This is the V1 breakthrough.
+
+> The underlying path was already proven in M0 (see §16, §34). M6 proves it
+> through the **final** chain: real OpenCode → adapter → socket → HUD UI →
+> socket → adapter → HTTP reply → OpenCode.
+
+Test:
+
+```text
+Ghostty
+   ↓
+OpenCode
+   ↓
+permission request
+   ↓
+OpenCode plugin
+   ↓
+Unix socket
+   ↓
+Agent HUD
+   ↓
+macOS notification
+   ↓
+Approve
+   ↓
+Unix socket
+   ↓
+OpenCode plugin
+   ↓
+OpenCode permission resolved
+   ↓
+command executes
+```
+
+Then repeat with:
+
+```text
+Deny
+```
+
+Expected:
+
+```text
+command does not execute
+```
+
+Agent HUD itself must never execute the command.
+
+---
+
+# 49. Milestone 7 — Multiple Sessions
+
+Run:
+
+```text
+OpenCode session 1
+OpenCode session 2
+OpenCode session 3
+```
+
+in separate Ghostty panes.
+
+Verify:
+
+* all sessions appear independently
+* projects are identified correctly
+* permissions map to correct sessions
+* notification titles identify the correct project
+* decisions never cross sessions
+* closing one OpenCode session does not affect another
+
+---
+
+# 50. Milestone 8 — Installation
+
+Create:
+
+```text
+scripts/dev-install.sh
+```
+
+It should:
+
+1. Build Agent HUD.
+2. Copy the application to:
+
+```text
+~/Applications/
+```
+
+or `/Applications/`.
+3. Install the OpenCode plugin into the correct current OpenCode plugin location.
+4. Create required directories.
+5. Verify installation.
+6. Print useful diagnostics.
+
+The installer must not require manual editing of configuration files unless the current OpenCode release genuinely requires it.
+
+Homebrew packaging is deferred.
+
+---
+
+# 51. V1 Definition of Done
+
+V1 is complete when all of the following are true:
+
+* [x] M0 gate: programmatic permission resolution via OpenCode HTTP reply API
+* [ ] Native macOS menu bar application
+* [ ] No Dock icon
+* [ ] macOS 14+ support
+* [ ] Non-sandboxed
+* [ ] Does not launch OpenCode
+* [ ] Does not control Ghostty
+* [ ] Does not inject terminal input
+* [ ] Does not execute commands
+* [ ] Agent HUD is optional
+* [ ] OpenCode works without Agent HUD
+* [ ] Unix domain socket IPC
+* [ ] Same-user socket permissions
+* [ ] Protocol versioning
+* [ ] Message-size limits
+* [ ] Schema validation
+* [ ] ACK handling
+* [ ] Multiple simultaneous OpenCode sessions
+* [ ] Agent-agnostic Swift models
+* [ ] Permission state machine
+* [ ] Duplicate permission protection
+* [ ] Stale permission protection
+* [ ] Notification Approve
+* [ ] Notification Deny
+* [ ] Notification path works with Developer ID signing (or documented manual System Settings enable on macOS 26 local builds)
+* [ ] HUD popover Approve
+* [ ] HUD popover Deny
+* [ ] HUD remains usable without notifications
+* [ ] Menu bar attention state
+* [ ] os.Logger logging
+* [ ] No database
+* [ ] No custom log files
+* [ ] Fake-agent integration test
+* [ ] OpenCode adapter
+* [ ] Real OpenCode permission round trip
+* [ ] Multiple-session test
+* [ ] Development installer
+* [ ] Clean failure when HUD disappears
+
+---
+
+# 52. Explicitly Deferred
+
+Do not implement these in V1:
+
+```text
+Codex integration
+Claude Code integration
+Agy integration
+Pi integration
+Grok integration
+
+Subagent tree
+Subagent hierarchy
+Tool lifecycle events
+Heartbeat protocol
+Database
+Permission history
+Cloud sync
+Telemetry
+Accounts
+Authentication service
+CLI companion
+Automatic login item
+Homebrew cask
+Complex settings
+Complex animations
+iCloud
+Remote control
+Terminal automation
+Ghostty integration
+```
+
+These belong to future versions.
+
+---
+
+# 53. Future Architecture
+
+V1 should intentionally make V2 possible without changing the Swift core.
+
+Future:
+
+```text
+                     ┌── OpenCode Adapter
+                     │
+                     ├── Claude Adapter
+                     │
+                     ├── Codex Adapter
+                     │
+                     ├── Agy Adapter
+                     │
+                     ├── Pi Adapter
+                     │
+                     └── Grok Adapter
+                              │
+                              ▼
+                       Generic Protocol
+                              │
+                              ▼
+                        Agent HUD Core
+```
+
+The Swift application should never need to know:
+
+```text
+"This is an OpenCode permission."
+```
+
+It should only know:
+
+```text
+"Agent X has permission Y pending."
+```
+
+This is the architectural boundary that allows future integrations without rewriting the HUD.
+
+---
+
+# 54. Coding-Agent Rules
+
+When implementing this project, the coding agent must follow these rules.
+
+### Rule 1
+
+**Research before implementation.**
+
+Do not assume the current OpenCode API matches this document.
+
+---
+
+### Rule 2
+
+**M0 is a hard gate.**
+
+If programmatic OpenCode permission resolution cannot be achieved, stop and report the blocker.
+
+---
+
+### Rule 3
+
+Do not invent APIs.
+
+Read:
+
+```text
+@opencode-ai/plugin
+```
+
+types and actual implementation behavior.
+
+---
+
+### Rule 4
+
+Keep OpenCode-specific code inside:
+
+```text
+integrations/opencode/
+```
+
+---
+
+### Rule 5
+
+Keep Swift core agent-agnostic.
+
+---
+
+### Rule 6
+
+Use:
+
+```text
+POSIX AF_UNIX
+```
+
+for IPC.
+
+---
+
+### Rule 7
+
+Use:
+
+```text
+os.Logger
+```
+
+for logging.
+
+---
+
+### Rule 8
+
+Do not introduce a database.
+
+---
+
+### Rule 9
+
+Do not implement deferred features.
+
+---
+
+### Rule 10
+
+Never execute commands from Agent HUD.
+
+---
+
+### Rule 11
+
+Never manipulate Ghostty.
+
+---
+
+### Rule 12
+
+The menu bar popover must always provide an actionable permission path.
+
+Notifications are secondary.
+
+---
+
+### Rule 13
+
+Build the fake agent before debugging the real OpenCode integration.
+
+---
+
+### Rule 14
+
+Keep every milestone runnable.
+
+At the end of each milestone:
+
+```text
+build
+run
+test
+verify
+```
+
+before moving forward.
+
+---
+
+### Rule 15
+
+Prefer small, boring, testable components over clever abstractions.
+
+---
+
+# 55. Recommended Implementation Order
+
+The coding agent should follow this exact order:
+
+```text
+                    ┌──────────────────────┐
+                    │ M0: OpenCode Research│ DONE — GATE PASSED
+                    └──────────┬───────────┘
+                               │
+                         PASS / BLOCK
+                               │
+                               ▼
+                    ┌──────────────────────┐
+                    │ M1: Swift App        │
+                    │ Skeleton             │
+                    └──────────┬───────────┘
+                               │
+                               ▼
+                    ┌──────────────────────┐
+                    │ M2: Unix Socket      │
+                    └──────────┬───────────┘
+                               │
+                               ▼
+                    ┌──────────────────────┐
+                    │ M3: State + HUD      │
+                    └──────────┬───────────┘
+                               │
+                               ▼
+                    ┌──────────────────────┐
+                    │ M4: Permission UI    │
+                    │ + Notifications      │
+                    └──────────┬───────────┘
+                               │
+                               ▼
+                    ┌──────────────────────┐
+                    │ M5: OpenCode Adapter │
+                    └──────────┬───────────┘
+                               │
+                               ▼
+                    ┌──────────────────────┐
+                    │ M6: Real Round Trip  │
+                    └──────────┬───────────┘
+                               │
+                               ▼
+                    ┌──────────────────────┐
+                    │ M7: Multi-session    │
+                    └──────────┬───────────┘
+                               │
+                               ▼
+                    ┌──────────────────────┐
+                    │ M8: Installation     │
+                    └──────────────────────┘
+```
+
+Do not jump directly to M5.
+
+The fake-agent path should prove the entire Swift architecture first.
+
+---
+
+# 56. Final Product Philosophy
+
+Agent HUD is deliberately **not** another terminal manager.
+
+It is a lightweight OS-level companion:
+
+```text
+Ghostty remains the workspace.
+OpenCode remains the agent.
+Agent HUD becomes the control surface for attention.
+```
+
+The user should be able to forget that Agent HUD exists until an agent needs them.
+
+The ideal experience is:
+
+```text
+Coding normally
+      ↓
+Agent needs permission
+      ↓
+macOS chime
+      ↓
+"OpenCode · backend"
+"bash: npm install"
+      ↓
+[ Deny ] [ Approve ]
+      ↓
+click Approve
+      ↓
+continue coding
+```
+
+No terminal switching.
+
+No terminal scraping.
+
+No wrapper process.
+
+No database.
+
+No cloud service.
+
+No command execution by Agent HUD.
+
+Just a small native macOS companion that turns CLI-agent interruptions into a clean OS-level interaction.
