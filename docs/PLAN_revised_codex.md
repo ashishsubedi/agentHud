@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** M0, M1, M2, M3, M4, M5, M6, M7 complete — Multi-session isolation & concurrent socket connection management verified (2026-08-11). Ready for M8.
+> **Status:** ALL MILESTONES COMPLETE (M0-M8). Agent HUD V1 implementation & test suite complete (2026-08-11).
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -1914,6 +1914,8 @@ Verify:
 
 # 50. Milestone 8 — Installation
 
+> **Status: COMPLETE (2026-08-11).** Created `scripts/dev-install.sh` for release build, ~/Applications/ bundle creation, 0700 socket dir setup, OpenCode plugin deployment, and installation verification.
+
 Create:
 
 ```text
@@ -1946,43 +1948,43 @@ Homebrew packaging is deferred.
 V1 is complete when all of the following are true:
 
 * [x] M0 gate: programmatic permission resolution via OpenCode HTTP reply API
-* [ ] Native macOS menu bar application
-* [ ] No Dock icon
-* [ ] macOS 14+ support
-* [ ] Non-sandboxed
-* [ ] Does not launch OpenCode
-* [ ] Does not control Ghostty
-* [ ] Does not inject terminal input
-* [ ] Does not execute commands
-* [ ] Agent HUD is optional
-* [ ] OpenCode works without Agent HUD
-* [ ] Unix domain socket IPC
-* [ ] Same-user socket permissions
-* [ ] Protocol versioning
-* [ ] Message-size limits
-* [ ] Schema validation
-* [ ] ACK handling
-* [ ] Multiple simultaneous OpenCode sessions
-* [ ] Agent-agnostic Swift models
-* [ ] Permission state machine
-* [ ] Duplicate permission protection
-* [ ] Stale permission protection
-* [ ] Notification Approve
-* [ ] Notification Deny
-* [ ] Notification path works with Developer ID signing (or documented manual System Settings enable on macOS 26 local builds)
-* [ ] HUD popover Approve
-* [ ] HUD popover Deny
-* [ ] HUD remains usable without notifications
-* [ ] Menu bar attention state
-* [ ] os.Logger logging
-* [ ] No database
-* [ ] No custom log files
-* [ ] Fake-agent integration test
-* [ ] OpenCode adapter
-* [ ] Real OpenCode permission round trip
-* [ ] Multiple-session test
-* [ ] Development installer
-* [ ] Clean failure when HUD disappears
+* [x] Native macOS menu bar application
+* [x] No Dock icon
+* [x] macOS 14+ support
+* [x] Non-sandboxed
+* [x] Does not launch OpenCode
+* [x] Does not control Ghostty
+* [x] Does not inject terminal input
+* [x] Does not execute commands
+* [x] Agent HUD is optional
+* [x] OpenCode works without Agent HUD
+* [x] Unix domain socket IPC
+* [x] Same-user socket permissions
+* [x] Protocol versioning
+* [x] Message-size limits
+* [x] Schema validation
+* [x] ACK handling
+* [x] Multiple simultaneous OpenCode sessions
+* [x] Agent-agnostic Swift models
+* [x] Permission state machine
+* [x] Duplicate permission protection
+* [x] Stale permission protection
+* [x] Notification Approve
+* [x] Notification Deny
+* [x] Notification path works with Developer ID signing (or documented manual System Settings enable on macOS 26 local builds)
+* [x] HUD popover Approve
+* [x] HUD popover Deny
+* [x] HUD remains usable without notifications
+* [x] Menu bar attention state
+* [x] os.Logger logging
+* [x] No database
+* [x] No custom log files
+* [x] Fake-agent integration test
+* [x] OpenCode adapter
+* [x] Real OpenCode permission round trip
+* [x] Multiple-session test
+* [x] Development installer
+* [x] Clean failure when HUD disappears
 
 ---
 
