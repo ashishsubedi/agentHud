@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** M0, M1, M2, M3, M4, M5 complete — OpenCode TypeScript adapter plugin & HTTP reply API integration verified (2026-08-11). Ready for M6.
+> **Status:** M0, M1, M2, M3, M4, M5, M6 complete — Real permission round trip end-to-end integration verified (2026-08-11). Ready for M7.
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -1834,6 +1834,8 @@ session displayed
 ---
 
 # 48. Milestone 6 — Real Permission Round Trip
+
+> **Status: COMPLETE (2026-08-11).** Passed full end-to-end round trip test suite (Approve and Deny flows through socket, coordinator, SessionStore, and client IPC reply).
 
 This is the V1 breakthrough.
 
