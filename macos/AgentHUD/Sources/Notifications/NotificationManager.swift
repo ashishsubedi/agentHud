@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UserNotifications
 
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
@@ -48,7 +49,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @un
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.setNotificationCategories([Self.permissionCategory])
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+            if let error = error {
+                Logger.notification.error("Notification authorization error: \(error.localizedDescription, privacy: .public)")
+            } else {
+                Logger.notification.notice("Notification authorization result: granted=\(granted)")
+            }
+        }
     }
 
     func postNotification(for request: PermissionRequest, session: AgentSession) {
