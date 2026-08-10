@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HUDView: View {
     let store: SessionStore
+    var onResolve: ((String, PermissionDecision) -> Void)? = nil
 
     private var pendingPermissions: [PermissionRequest] {
         store.permissions.values.filter { $0.state == .pending }
@@ -25,18 +26,11 @@ struct HUDView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(pendingPermissions) { request in
                         PermissionView(request: request) { decision in
-                            let resolveMessage = IPCMessage(
-                                version: 1,
-                                id: UUID().uuidString,
-                                timestamp: Date(),
-                                agent: "agenthud",
-                                sessionId: request.sessionId,
-                                type: .permissionResolve,
-                                payload: .permissionResolve(
-                                    PermissionResolvePayload(permissionId: request.permissionId, decision: decision)
-                                )
-                            )
-                            store.handleMessage(resolveMessage, connectionID: request.connectionID)
+                            if let onResolve {
+                                onResolve(request.permissionId, decision)
+                            } else {
+                                store.resolvePermission(id: request.permissionId, decision: decision)
+                            }
                         }
                     }
                 }

@@ -3,10 +3,17 @@ import Foundation
 @MainActor
 final class AgentHUDCoordinator {
     let store: SessionStore
+    let notificationManager: NotificationManager
     private var socketServer: SocketServer?
 
-    init(socketPath: String? = nil, store: SessionStore = SessionStore()) {
+    init(
+        socketPath: String? = nil,
+        store: SessionStore = SessionStore(),
+        notificationManager: NotificationManager = NotificationManager()
+    ) {
         self.store = store
+        self.notificationManager = notificationManager
+
         let resolvedPath: String
         if let socketPath {
             resolvedPath = socketPath
@@ -18,9 +25,24 @@ final class AgentHUDCoordinator {
 
         self.socketServer = SocketServer(
             socketPath: resolvedPath,
-            onMessage: { [store] id, message in
+            onMessage: { [store, notificationManager] id, message in
                 Task { @MainActor in
                     store.handleMessage(message, connectionID: id)
+                    if case .permissionRequested(let payload) = message.payload {
+                        if let request = store.permissions[payload.permissionId] {
+                            let session = store.sessions[request.sessionId] ?? AgentSession(
+                                sessionId: request.sessionId,
+                                agent: message.agent,
+                                displayName: request.sessionId,
+                                projectPath: "",
+                                status: .working,
+                                currentTool: request.tool,
+                                connectionID: id,
+                                lastUpdated: Date()
+                            )
+                            notificationManager.postNotification(for: request, session: session)
+                        }
+                    }
                 }
             },
             onConnectionChange: { [store] event in
@@ -31,13 +53,40 @@ final class AgentHUDCoordinator {
                 }
             }
         )
+
+        self.notificationManager.onResolve = { [weak self] permissionId, decision in
+            Task { @MainActor [weak self] in
+                self?.resolvePermission(id: permissionId, decision: decision)
+            }
+        }
     }
 
     func start() throws {
+        notificationManager.setup()
         try socketServer?.start()
     }
 
     func stop() {
         socketServer?.stop()
+    }
+
+    func resolvePermission(id: String, decision: PermissionDecision) {
+        guard let request = store.resolvePermission(id: id, decision: decision) else { return }
+
+        let agentName = store.sessions[request.sessionId]?.agent ?? "agenthud"
+        let resolveMessage = IPCMessage(
+            version: 1,
+            id: UUID().uuidString,
+            timestamp: Date(),
+            agent: agentName,
+            sessionId: request.sessionId,
+            type: .permissionResolve,
+            payload: .permissionResolve(
+                PermissionResolvePayload(permissionId: request.permissionId, decision: decision)
+            )
+        )
+
+        socketServer?.send(connectionID: request.connectionID, message: resolveMessage)
+        notificationManager.removeNotification(permissionId: request.permissionId)
     }
 }

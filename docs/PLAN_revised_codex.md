@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** M0, M1, M2, M3 complete — SessionStore, Coordinator, SwiftUI HUD views verified (2026-08-11). Ready for M4.
+> **Status:** M0, M1, M2, M3, M4 complete — Permission state machine, HUD action resolution & NotificationManager verified (2026-08-11). Ready for M5.
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -1699,6 +1699,8 @@ updates the UI.
 ---
 
 # 46. Milestone 4 — Permission UI
+
+> **Status: COMPLETE (2026-08-11).** Passed permission state machine transitions, inline Approve/Deny resolution over socket, and UNUserNotificationCenter notification category & actions.
 
 Implement:
 

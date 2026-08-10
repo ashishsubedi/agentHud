@@ -1,0 +1,105 @@
+import Foundation
+import UserNotifications
+
+final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    static let categoryIdentifier = "PERMISSION"
+    static let actionApprove = "APPROVE"
+    static let actionDeny = "DENY"
+
+    static func decision(forActionIdentifier id: String) -> PermissionDecision? {
+        switch id {
+        case actionApprove:
+            return .approve
+        case actionDeny:
+            return .deny
+        default:
+            return nil
+        }
+    }
+
+    static var permissionCategory: UNNotificationCategory {
+        let approveAction = UNNotificationAction(
+            identifier: actionApprove,
+            title: "Approve",
+            options: []
+        )
+        let denyAction = UNNotificationAction(
+            identifier: actionDeny,
+            title: "Deny",
+            options: [.destructive]
+        )
+        return UNNotificationCategory(
+            identifier: categoryIdentifier,
+            actions: [approveAction, denyAction],
+            intentIdentifiers: [],
+            options: []
+        )
+    }
+
+    var onResolve: ((_ permissionId: String, _ decision: PermissionDecision) -> Void)?
+
+    init(onResolve: ((_ permissionId: String, _ decision: PermissionDecision) -> Void)? = nil) {
+        self.onResolve = onResolve
+        super.init()
+    }
+
+    func setup() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories([Self.permissionCategory])
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    func postNotification(for request: PermissionRequest, session: AgentSession) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "\(session.agent.capitalized) · \(session.displayName)"
+
+        var lines: [String] = ["Tool: \(request.tool)"]
+        if let command = request.command, !command.isEmpty {
+            lines.append("Command: \(command)")
+        }
+        if let workingDir = request.workingDirectory, !workingDir.isEmpty {
+            lines.append("Directory: \(workingDir)")
+        }
+        content.body = lines.joined(separator: "\n")
+        content.categoryIdentifier = Self.categoryIdentifier
+        content.sound = .default
+
+        let unRequest = UNNotificationRequest(
+            identifier: request.permissionId,
+            content: content,
+            trigger: nil
+        )
+
+        UNUserNotificationCenter.current().add(unRequest)
+    }
+
+    func removeNotification(permissionId: String) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [permissionId])
+    }
+
+    // MARK: - UNUserNotificationCenterDelegate
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let permissionId = response.notification.request.identifier
+        if let decision = Self.decision(forActionIdentifier: response.actionIdentifier) {
+            onResolve?(permissionId, decision)
+        }
+        completionHandler()
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
+    }
+}

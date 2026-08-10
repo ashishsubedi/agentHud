@@ -302,6 +302,14 @@ let task = Task.detached(priority: .userInitiated) { [weak self] in
 
     // MARK: - Outgoing messages
 
+    func send(connectionID: ConnectionID, message: IPCMessage) {
+        lock.lock()
+        let fd = connectionFDs[connectionID]
+        lock.unlock()
+        guard let fd else { return }
+        send(fd: fd, message: message)
+    }
+
     private func helloAckMessage() -> IPCMessage {
         IPCMessage(version: 1, id: UUID().uuidString, timestamp: Date(), agent: "agenthud",
                    sessionId: nil, type: .helloAck,

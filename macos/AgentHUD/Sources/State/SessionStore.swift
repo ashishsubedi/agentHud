@@ -70,18 +70,24 @@ final class SessionStore {
             permissions[payload.permissionId] = request
 
         case .permissionResolve(let payload):
-            guard var request = permissions[payload.permissionId] else { return }
-            switch payload.decision {
-            case .approve:
-                request.state = .approved
-            case .deny:
-                request.state = .denied
-            }
-            permissions[payload.permissionId] = request
+            _ = resolvePermission(id: payload.permissionId, decision: payload.decision)
 
         case .hello, .helloAck, .ack:
             break
         }
+    }
+
+    @discardableResult
+    func resolvePermission(id: String, decision: PermissionDecision) -> PermissionRequest? {
+        guard var request = permissions[id], request.state == .pending else { return nil }
+        switch decision {
+        case .approve:
+            request.state = .approved
+        case .deny:
+            request.state = .denied
+        }
+        permissions[id] = request
+        return request
     }
 
     func handleConnectionDisconnected(connectionID: SocketServer.ConnectionID) {

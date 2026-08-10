@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import AgentHUD
 
+@Suite(.serialized)
 struct SocketServerTests {
     private final class LockedList:  Sendable {
         let lock = NSLock()
@@ -23,69 +24,7 @@ struct SocketServerTests {
         func snapshot() -> [(SocketServer.ConnectionID, String)] { lock.lock(); defer { lock.unlock() }; return items }
     }
 
-    private final class TestClient {
-        let fd: Int32
 
-        init(fd: Int32) { self.fd = fd }
-
-        static func connect(to path: String) throws -> TestClient {
-            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno)!) }
-            var addr = sockaddr_un()
-            addr.sun_family = sa_family_t(AF_UNIX)
-            let bytes = Array(path.utf8)
-            withUnsafeMutablePointer(to: &addr.sun_path.0) { ptr in
-                for (i, b) in bytes.enumerated() where i < 103 { ptr[i] = Int8(b) }
-            }
-            let result = withUnsafePointer(to: &addr) { ptr in
-                Darwin.connect(fd, UnsafeRawPointer(ptr).assumingMemoryBound(to: sockaddr.self),
-                               socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
-            guard result == 0 else { Darwin.close(fd); throw POSIXError(POSIXErrorCode(rawValue: errno)!) }
-            return TestClient(fd: fd)
-        }
-
-        func send(line: String) {
-            var data = Data(line.utf8)
-            data.append(0x0a)
-            data.withUnsafeBytes { (buf: UnsafeRawBufferPointer) in
-                var sent = 0
-                while sent < data.count {
-                    let n = write(fd, buf.baseAddress!.advanced(by: sent), data.count - sent)
-                    if n < 0 {
-                        if errno == EINTR { continue }
-                        break
-                    }
-                    sent += n
-                }
-            }
-        }
-
-        /// Reads one `\n`-terminated line. Returns nil on EOF/error.
-        /// Polls up to the timeout, then throws.
-        func readLine(timeout: Double = 5) throws -> String? {
-            var buffer = Data()
-            var deadline = Date().addingTimeInterval(timeout)
-            while Date() < deadline {
-                var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-                let pr = poll(&pfd, 1, 200)
-                if pr < 0 { if errno == EINTR { continue }; return nil }
-                if pr == 0 { continue }
-                var byte = [UInt8](repeating: 0, count: 4096)
-                let n = read(fd, &byte, byte.count)
-                if n <= 0 { return buffer.isEmpty ? nil : String(decoding: buffer, as: UTF8.self) }
-                buffer.append(contentsOf: byte[0..<n])
-                if let nl = buffer.firstIndex(of: 0x0a) {
-                    let line = buffer[buffer.startIndex..<nl]
-                    return String(decoding: line, as: UTF8.self)
-                }
-                deadline = Date().addingTimeInterval(timeout)
-            }
-            throw POSIXError(.ETIMEDOUT)
-        }
-
-        func close() { Darwin.close(fd) }
-    }
 
     private func makeBase() throws -> URL {
         let base = FileManager.default.temporaryDirectory
@@ -326,5 +265,43 @@ struct SocketServerTests {
         let snapshot = events.snapshot()
         #expect(snapshot.contains { if case .connected = $0 { return true }; return false })
         #expect(snapshot.contains { if case .disconnected = $0 { return true }; return false })
+    }
+
+    @Test func sendMessageToConnection() throws {
+        let base = try makeBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let path = socketURL(in: base).path
+
+        let events = LockedEvents()
+        let server = server(socketPath: path, events: { e in
+            if case .connected = e {
+                events.appendLocked(e)
+            }
+        })
+        try server.start()
+        defer { server.stop() }
+
+        let client = try TestClient.connect(to: path)
+        defer { client.close() }
+
+        client.send(line: String(decoding: try IPCMessage.encode(helloMessage()), as: UTF8.self))
+        _ = try client.readLine()
+
+        guard let first = events.snapshot().first, case .connected(let id) = first else {
+            Issue.record("no connection id"); return
+        }
+
+        let customMsg = IPCMessage(
+            version: 1, id: "outgoing-1", timestamp: Date(), agent: "agenthud",
+            sessionId: "ses_1", type: .permissionResolve,
+            payload: .permissionResolve(PermissionResolvePayload(permissionId: "per_1", decision: .approve))
+        )
+        server.send(connectionID: id, message: customMsg)
+
+        let receivedLine = try client.readLine()
+        #expect(receivedLine != nil)
+        let receivedMsg = try IPCMessage.decode(Data((receivedLine ?? "").utf8))
+        #expect(receivedMsg.id == "outgoing-1")
+        #expect(receivedMsg.type == .permissionResolve)
     }
 }

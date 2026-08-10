@@ -15,7 +15,9 @@ struct AgentHUDApp: App {
 
     var body: some Scene {
         MenuBarExtra("Agent HUD", systemImage: coordinator.store.statusIconName) {
-            HUDView(store: coordinator.store)
+            HUDView(store: coordinator.store) { id, decision in
+                coordinator.resolvePermission(id: id, decision: decision)
+            }
         }
         .menuBarExtraStyle(.window)
     }
