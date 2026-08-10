@@ -5,11 +5,11 @@ import * as crypto from 'node:crypto';
 import type {
   MessageEnvelope,
   PermissionResolvePayload
-} from './protocol.ts';
+} from './protocol.js';
 import {
   encodeMessage,
   parseMessage
-} from './protocol.ts';
+} from './protocol.js';
 
 export interface AgentHUDClientOptions {
   socketPath?: string;

@@ -4,9 +4,9 @@ import * as net from 'node:net';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import * as fs from 'node:fs';
-import { parseMessage, encodeMessage } from '../src/protocol.ts';
-import { AgentHUDClient } from '../src/client.ts';
-import { createAgentHUDAdapter } from '../src/index.ts';
+import { parseMessage, encodeMessage } from '../dist/protocol.js';
+import { AgentHUDClient } from '../dist/client.js';
+import { createAgentHUDAdapter } from '../dist/index.js';
 
 describe('OpenCode Adapter', () => {
   let tmpDir: string;

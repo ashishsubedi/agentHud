@@ -59,7 +59,10 @@ cat << 'EOF_PLIST' > "${APP_BUNDLE}/Contents/Info.plist"
 EOF_PLIST
 
 # 5. Build and install OpenCode plugin adapter
-echo "==> Installing OpenCode plugin adapter..."
+echo "==> Building and installing OpenCode plugin adapter..."
+cd "${REPO_DIR}/integrations/opencode"
+npm run build
+
 OPENCODE_PLUGINS_DIR="${HOME}/.opencode/plugins/agent-hud"
 mkdir -p "${OPENCODE_PLUGINS_DIR}"
 

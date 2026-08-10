@@ -1,4 +1,4 @@
-import { AgentHUDClient } from './client.ts';
+import { AgentHUDClient } from './client.js';
 
 export interface OpenCodePluginContext {
   client: {
