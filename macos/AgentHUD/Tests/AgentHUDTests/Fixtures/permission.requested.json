@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "e5f6a7b8-c9d0-4e1f-2a3b-4c5d6e7f8a9b",
+  "type": "permission.requested",
+  "timestamp": "2026-08-11T00:00:04Z",
+  "agent": "opencode",
+  "sessionId": "ses_abc123",
+  "payload": {
+    "permissionId": "per_123456",
+    "tool": "bash",
+    "description": "OpenCode wants to execute a command.",
+    "command": "rm -rf node_modules",
+    "workingDirectory": "/Users/example/project"
+  }
+}

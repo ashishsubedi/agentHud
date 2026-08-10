@@ -1,0 +1,159 @@
+import * as net from 'node:net';
+import * as path from 'node:path';
+import * as os from 'node:os';
+import * as crypto from 'node:crypto';
+
+const defaultSocketPath = path.join(
+  os.homedir(),
+  'Library',
+  'Application Support',
+  'AgentHUD',
+  'agent-hud.sock'
+);
+
+function getSocketPath(): string {
+  const argIndex = process.argv.indexOf('--socket');
+  if (argIndex !== -1 && process.argv[argIndex + 1]) {
+    return process.argv[argIndex + 1];
+  }
+  return defaultSocketPath;
+}
+
+const socketPath = getSocketPath();
+const sessionId = `ses_${crypto.randomUUID().slice(0, 8)}`;
+const permissionId = `per_${crypto.randomUUID().slice(0, 8)}`;
+
+console.log(`Connecting to Agent HUD socket at: ${socketPath}`);
+
+const client = net.createConnection(socketPath, () => {
+  console.log('Connected to Agent HUD socket');
+  sendHello();
+});
+
+let buffer = '';
+
+client.on('data', (data) => {
+  buffer += data.toString('utf8');
+  const lines = buffer.split('\n');
+  buffer = lines.pop() ?? '';
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    handleMessage(line);
+  }
+});
+
+client.on('end', () => {
+  console.log('Server disconnected');
+  process.exit(0);
+});
+
+client.on('error', (err) => {
+  console.error('Socket error:', err.message);
+  process.exit(1);
+});
+
+function sendMessage(msg: Record<string, unknown>): void {
+  const json = JSON.stringify(msg) + '\n';
+  client.write(json);
+}
+
+function sendHello(): void {
+  const msg = {
+    version: 1,
+    id: crypto.randomUUID(),
+    type: 'hello',
+    timestamp: new Date().toISOString(),
+    agent: 'opencode',
+    payload: {
+      clientId: crypto.randomUUID(),
+      pid: process.pid,
+      agentVersion: '1.0.0'
+    }
+  };
+  console.log('-> Sending hello');
+  sendMessage(msg);
+}
+
+function sendSessionStarted(): void {
+  const msg = {
+    version: 1,
+    id: crypto.randomUUID(),
+    type: 'session.started',
+    timestamp: new Date().toISOString(),
+    agent: 'opencode',
+    sessionId,
+    payload: {
+      projectPath: process.cwd(),
+      displayName: path.basename(process.cwd())
+    }
+  };
+  console.log(`-> Sending session.started (${sessionId})`);
+  sendMessage(msg);
+}
+
+function sendPermissionRequested(): void {
+  const msg = {
+    version: 1,
+    id: crypto.randomUUID(),
+    type: 'permission.requested',
+    timestamp: new Date().toISOString(),
+    agent: 'opencode',
+    sessionId,
+    payload: {
+      permissionId,
+      tool: 'bash',
+      description: 'Fake Agent permission test',
+      command: 'echo "Hello from fake-agent"',
+      workingDirectory: process.cwd()
+    }
+  };
+  console.log(`-> Sending permission.requested (${permissionId})`);
+  sendMessage(msg);
+}
+
+function sendSessionEnded(): void {
+  const msg = {
+    version: 1,
+    id: crypto.randomUUID(),
+    type: 'session.ended',
+    timestamp: new Date().toISOString(),
+    agent: 'opencode',
+    sessionId,
+    payload: {}
+  };
+  console.log(`-> Sending session.ended (${sessionId})`);
+  sendMessage(msg);
+}
+
+let stage = 'hello';
+
+function handleMessage(rawLine: string): void {
+  try {
+    const msg = JSON.parse(rawLine);
+    console.log(`<- Received ${msg.type}`, msg);
+
+    if (stage === 'hello' && msg.type === 'hello.ack') {
+      stage = 'session';
+      sendSessionStarted();
+    } else if (stage === 'session' && msg.type === 'ack') {
+      const askPermission = process.argv.includes('--permission');
+      if (askPermission) {
+        stage = 'permission';
+        sendPermissionRequested();
+      } else {
+        stage = 'ended';
+        sendSessionEnded();
+      }
+    } else if (stage === 'permission' && msg.type === 'permission.resolve') {
+      console.log(`Permission decision received: ${msg.payload?.decision}`);
+      stage = 'ended';
+      sendSessionEnded();
+    } else if (stage === 'ended' && msg.type === 'ack') {
+      console.log('Session lifecycle complete. Disconnecting.');
+      client.end();
+    }
+  } catch (err) {
+    console.error('Failed to parse line:', rawLine, err);
+  }
+}

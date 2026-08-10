@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** M0 complete — permission gate **PASSED** (2026-08-11). Ready for M1.
+> **Status:** M0, M1, M2 complete — POSIX Unix socket, framing, protocol & fake-agent harness verified (2026-08-11). Ready for M3.
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -1616,6 +1616,8 @@ clean quit
 ---
 
 # 44. Milestone 2 — Unix Socket
+
+> **Status: COMPLETE (2026-08-11).** Passed POSIX socket lifecycle, 64 KiB line framing, NDJSON protocol decoding/encoding, and fake-agent test harness.
 
 Implement:
 

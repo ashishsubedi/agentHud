@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f8a",
+  "type": "session.ended",
+  "timestamp": "2026-08-11T00:05:00Z",
+  "agent": "opencode",
+  "sessionId": "ses_abc123",
+  "payload": {}
+}

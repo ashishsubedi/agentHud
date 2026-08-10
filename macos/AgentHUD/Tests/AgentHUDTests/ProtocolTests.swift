@@ -1,0 +1,172 @@
+import Foundation
+import Testing
+@testable import AgentHUD
+
+struct ProtocolTests {
+    private static func fixture(_ name: String) throws -> Data {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/\(name).json")
+        return try Data(contentsOf: url)
+    }
+
+    private static func mutatedJSON(_ data: Data, set key: String, to value: Any) throws -> Data {
+        var dict = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        dict[key] = value
+        return try JSONSerialization.data(withJSONObject: dict)
+    }
+
+    private static func mutatedJSON(_ data: Data, remove key: String) throws -> Data {
+        var dict = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        dict.removeValue(forKey: key)
+        return try JSONSerialization.data(withJSONObject: dict)
+    }
+
+    private static func makeMessage(type: IPCMessageType, sessionId: String? = nil) -> IPCMessage {
+        let payload: IPCMessage.Payload
+        switch type {
+        case .hello:
+            payload = .hello(HelloPayload(clientId: "client-1", pid: 1234, agentVersion: "1.0.0"))
+        case .helloAck:
+            payload = .helloAck(HelloAckPayload(serverVersion: "0.1.0"))
+        case .sessionStarted:
+            payload = .sessionStarted(SessionStartedPayload(projectPath: "/tmp/proj", displayName: "proj"))
+        case .sessionUpdated:
+            payload = .sessionUpdated(SessionUpdatedPayload(status: "working", currentTool: "bash"))
+        case .sessionEnded:
+            payload = .sessionEnded(SessionEndedPayload())
+        case .permissionRequested:
+            payload = .permissionRequested(PermissionRequestedPayload(
+                permissionId: "per_1", tool: "bash", description: nil, command: "ls", workingDirectory: "/tmp"))
+        case .permissionResolve:
+            payload = .permissionResolve(PermissionResolvePayload(permissionId: "per_1", decision: .approve))
+        case .ack:
+            payload = .ack(AckPayload(messageId: "msg-1", success: true, error: nil))
+        }
+        return IPCMessage(
+            version: 1,
+            id: "envelope-id",
+            timestamp: Date(timeIntervalSince1970: 1_728_000_000),
+            agent: "test-agent",
+            sessionId: sessionId,
+            type: type,
+            payload: payload)
+    }
+
+    @Test func roundTripsEveryMessageType() throws {
+        for type in IPCMessageType.allCases {
+            let original = Self.makeMessage(type: type, sessionId: type.requiresSessionId ? "ses_1" : nil)
+            let decoded = try IPCMessage.decode(IPCMessage.encode(original))
+            #expect(decoded == original)
+            #expect(decoded.id == original.id)
+            #expect(decoded.timestamp == original.timestamp)
+        }
+    }
+
+    @Test func roundTripPermissionResolveDeny() throws {
+        let message = IPCMessage(
+            version: 1, id: "d1", timestamp: Date(timeIntervalSince1970: 1_728_000_001),
+            agent: "a", sessionId: "ses_1", type: .permissionResolve,
+            payload: .permissionResolve(PermissionResolvePayload(permissionId: "per_2", decision: .deny)))
+        let decoded = try IPCMessage.decode(IPCMessage.encode(message))
+        #expect(decoded == message)
+    }
+
+    @Test func fixtureDecodesEveryMessageType() throws {
+        let cases: [(String, IPCMessageType)] = [
+            ("hello", .hello),
+            ("hello.ack", .helloAck),
+            ("session.started", .sessionStarted),
+            ("session.updated", .sessionUpdated),
+            ("session.ended", .sessionEnded),
+            ("permission.requested", .permissionRequested),
+            ("permission.resolve", .permissionResolve),
+            ("ack", .ack),
+        ]
+        for (name, type) in cases {
+            let message = try IPCMessage.decode(try Self.fixture(name))
+            #expect(message.type == type)
+            #expect(message.version == 1)
+            #expect(!message.id.isEmpty)
+            #expect(!message.agent.isEmpty)
+        }
+    }
+
+    @Test func fixtureHelloPayloadFields() throws {
+        let message = try IPCMessage.decode(try Self.fixture("hello"))
+        guard case .hello(let payload) = message.payload else {
+            Issue.record("expected hello payload"); return
+        }
+        #expect(payload.clientId == "9c8b7a65-4d3e-4f2a-b1c0-1234567890ab")
+        #expect(payload.pid == 4242)
+        #expect(payload.agentVersion == "1.18.16")
+    }
+
+    @Test func fixturePermissionRequestedPayloadFields() throws {
+        let message = try IPCMessage.decode(try Self.fixture("permission.requested"))
+        guard case .permissionRequested(let payload) = message.payload else {
+            Issue.record("expected permission.requested payload"); return
+        }
+        #expect(payload.permissionId == "per_123456")
+        #expect(payload.command == "rm -rf node_modules")
+        #expect(message.sessionId == "ses_abc123")
+    }
+
+    @Test func unknownTypeRejected() throws {
+        let data = try Self.mutatedJSON(Self.fixture("hello"), set: "type", to: "bogus.event")
+        #expect(throws: IPCMessageError.unknownType("bogus.event")) {
+            _ = try IPCMessage.decode(data)
+        }
+    }
+
+    @Test func unsupportedVersionRejected() throws {
+        let data = try Self.mutatedJSON(Self.fixture("hello"), set: "version", to: 2)
+        #expect(throws: IPCMessageError.unsupportedVersion(2)) {
+            _ = try IPCMessage.decode(data)
+        }
+    }
+
+    @Test func missingEnvelopeFieldRejected() throws {
+        let data = try Self.mutatedJSON(Self.fixture("hello"), remove: "id")
+        #expect(throws: IPCMessageError.missingField("id")) {
+            _ = try IPCMessage.decode(data)
+        }
+    }
+
+    @Test func sessionMessageWithoutSessionIdRejected() throws {
+        let data = try Self.mutatedJSON(Self.fixture("session.started"), remove: "sessionId")
+        #expect(throws: IPCMessageError.missingField("sessionId")) {
+            _ = try IPCMessage.decode(data)
+        }
+    }
+
+    @Test func extraUnknownFieldsTolerated() throws {
+        let data = try Self.mutatedJSON(Self.fixture("session.updated"), set: "x-extra", to: ["nested": [1, 2, 3]])
+        let message = try IPCMessage.decode(data)
+        #expect(message.type == .sessionUpdated)
+    }
+
+    @Test func malformedTimestampRejected() throws {
+        let data = try Self.mutatedJSON(Self.fixture("hello"), set: "timestamp", to: "2026-02-30T25:61:00Z")
+        #expect(throws: IPCMessageError.malformedTimestamp) {
+            _ = try IPCMessage.decode(data)
+        }
+    }
+
+    @Test func invalidDecisionRejected() throws {
+        let data = try Self.mutatedJSON(
+            Self.fixture("permission.resolve"),
+            set: "payload",
+            to: ["permissionId": "per_123456", "decision": "maybe"])
+        #expect(throws: IPCMessageError.invalidPayload("decision")) {
+            _ = try IPCMessage.decode(data)
+        }
+    }
+
+    @Test func missingPayloadRejected() throws {
+        let data = try Self.mutatedJSON(Self.fixture("session.ended"), remove: "payload")
+        #expect(throws: IPCMessageError.missingField("payload")) {
+            _ = try IPCMessage.decode(data)
+        }
+    }
+}
