@@ -11,33 +11,40 @@ function getGitBranch(projectPath) {
     const branch = result.stdout.toString('utf8').trim();
     return branch || undefined;
 }
-const TERMINAL_APPS = {
-    Ghostty: { bundle: 'Ghostty.app', display: 'Ghostty' },
-    Apple_Terminal: { bundle: 'Terminal.app', display: 'Terminal' },
-    iTerm2: { bundle: 'iTerm.app', display: 'iTerm2' },
-    WezTerm: { bundle: 'WezTerm.app', display: 'WezTerm' },
-    kitty: { bundle: 'kitty.app', display: 'kitty' }
+const BUNDLE_DISPLAY_ALIASES = {
+    iTerm: 'iTerm2'
 };
-export function terminalAppFor(token) {
-    if (!token)
-        return undefined;
-    return TERMINAL_APPS[token];
+export function appNameFromComm(comm) {
+    const m = comm.match(/\/([^/]+)\.app\//);
+    return m ? m[1] : undefined;
 }
-function getActivationContext() {
-    const term = terminalAppFor(process.env.TERM_PROGRAM);
-    if (!term)
-        return undefined;
-    const result = spawnSync('ps', ['-axo', 'pid=,comm='], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 });
+export function findTerminalAncestor(psLines, startPid) {
+    const procs = new Map();
+    for (const line of psLines.split('\n')) {
+        const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+        if (m)
+            procs.set(Number(m[1]), { ppid: Number(m[2]), comm: m[3] });
+    }
+    let pid = startPid;
+    for (let depth = 0; depth < 64; depth++) {
+        const proc = procs.get(pid);
+        if (!proc)
+            break;
+        const bundleName = appNameFromComm(proc.comm);
+        if (bundleName) {
+            return { application: BUNDLE_DISPLAY_ALIASES[bundleName] ?? bundleName, pid };
+        }
+        if (proc.ppid <= 1)
+            break;
+        pid = proc.ppid;
+    }
+    return undefined;
+}
+export function detectActivationContext() {
+    const result = spawnSync('ps', ['-axo', 'pid=,ppid=,comm='], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 });
     if (result.status !== 0)
         return undefined;
-    const match = result.stdout
-        .toString('utf8')
-        .split('\n')
-        .map((line) => line.trim().match(/^(\d+)\s+(.+)$/))
-        .find((m) => m && m[2].includes(term.bundle));
-    if (!match)
-        return undefined;
-    return { application: term.display, pid: Number(match[1]) };
+    return findTerminalAncestor(result.stdout.toString('utf8'), process.pid);
 }
 function extractSessionId(event) {
     if (!event)
@@ -68,7 +75,7 @@ function extractSessionId(event) {
 export function createAgentHUDAdapter(input, socketPath, options) {
     const activeSessions = new Set();
     const subagentSessions = new Set();
-    const activationContext = getActivationContext();
+    const activationContext = detectActivationContext();
     const projectPath = options?.projectPath || input.directory || process.cwd();
     const displayName = options?.displayName || input.project?.name || path.basename(projectPath) || 'opencode';
     const hudClient = new AgentHUDClient({

@@ -7,7 +7,8 @@ import * as fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { parseMessage, encodeMessage } from '../dist/protocol.js';
 import { AgentHUDClient } from '../dist/client.js';
-import { createAgentHUDAdapter, terminalAppFor } from '../dist/index.js';
+import { createAgentHUDAdapter } from '../dist/index.js';
+import { appNameFromComm, findTerminalAncestor, detectActivationContext } from '../dist/index.js';
 
 describe('OpenCode Adapter', () => {
   let tmpDir: string;
@@ -222,67 +223,42 @@ describe('OpenCode Adapter', () => {
     });
   });
 
-  it('includes activation context in session.started when a terminal app is detectable', (t, done) => {
-    process.env.TERM_PROGRAM = 'Ghostty';
-
-    const ps = spawnSync('ps', ['-axo', 'pid=,comm='], { stdio: ['ignore', 'pipe', 'ignore'] });
-    const ghosttyPid = ps.stdout
-      .toString('utf8')
-      .split('\n')
-      .map((l) => l.trim().match(/^(\d+)\s+(.+)$/))
-      .find((m) => m && /Ghostty/i.test(m[2]) && m[2].includes('/Applications/Ghostty.app'));
-    if (!ghosttyPid) {
-      t.skip('no Ghostty process running');
-      done();
-      return;
-    }
-
-    let activationContext: { application?: string; pid?: number } | null = null;
-
-    server = net.createServer((socket) => {
-      let buf = '';
-      socket.on('data', (data) => {
-        buf += data.toString();
-        const lines = buf.split('\n');
-        buf = lines.pop() ?? '';
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const msg = parseMessage(line);
-          if (msg?.type === 'hello') {
-            socket.write(JSON.stringify({
-              version: 1, id: 'ack-1', type: 'hello.ack',
-              timestamp: new Date().toISOString(), agent: 'agenthud',
-              payload: { serverVersion: '0.1.0' }
-            }) + '\n');
-          } else if (msg?.type === 'session.started') {
-            activationContext = msg.payload.activationContext ?? null;
-          }
-        }
-      });
-    });
-
-    let adapter: ReturnType<typeof createAgentHUDAdapter>;
-    const mockInput = {
-      client: { postSessionIdPermissionsPermissionId: async () => true }
-    };
-
-    server.listen(socketPath, () => {
-      adapter = createAgentHUDAdapter(mockInput, socketPath, { initialSessionId: 'ses_act_1' });
-      setTimeout(() => {
-        adapter.shutdown();
-        assert.strictEqual(activationContext?.application, 'Ghostty');
-        assert.ok(typeof activationContext?.pid === 'number' && activationContext!.pid! > 0);
-        done();
-      }, 100);
-    });
+  it('detectActivationContext matches the ancestry walk of the current process', () => {
+    const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,comm='], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const expected = findTerminalAncestor(ps.stdout.toString('utf8'), process.pid);
+    const actual = detectActivationContext();
+    assert.deepStrictEqual(actual, expected);
   });
 
-  it('maps TERM_PROGRAM token to the app identity used for activation', () => {
-    assert.deepStrictEqual(terminalAppFor('Ghostty'), { bundle: 'Ghostty.app', display: 'Ghostty' });
-    assert.deepStrictEqual(terminalAppFor('Apple_Terminal'), { bundle: 'Terminal.app', display: 'Terminal' });
-    assert.deepStrictEqual(terminalAppFor('iTerm2'), { bundle: 'iTerm.app', display: 'iTerm2' });
-    assert.deepStrictEqual(terminalAppFor('WezTerm'), { bundle: 'WezTerm.app', display: 'WezTerm' });
-    assert.deepStrictEqual(terminalAppFor('some-unknown-app'), undefined);
+  it('derives the app name from an executable path inside a .app bundle', () => {
+    assert.strictEqual(appNameFromComm('/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal'), 'Terminal');
+    assert.strictEqual(appNameFromComm('/Applications/Ghostty.app/Contents/MacOS/Ghostty'), 'Ghostty');
+    assert.strictEqual(appNameFromComm('/Applications/iTerm.app/Contents/MacOS/iTerm'), 'iTerm');
+    assert.strictEqual(appNameFromComm('/bin/zsh'), undefined);
+    assert.strictEqual(appNameFromComm('/usr/local/bin/opencode'), undefined);
+  });
+
+  it('walks process ancestry to the owning terminal app without hardcoded names', () => {
+    const ps = [
+      '1 0 /sbin/launchd',
+      '100 1 /usr/libexec/logd',
+      '200 100 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal',
+      '300 200 /bin/zsh',
+      '400 300 /usr/local/bin/opencode'
+    ].join('\n');
+
+    const found = findTerminalAncestor(ps, 400);
+    assert.deepStrictEqual(found, { application: 'Terminal', pid: 200 });
+  });
+
+  it('returns undefined when no .app ancestor exists in the tree', () => {
+    const ps = ['1 0 /sbin/launchd', '300 1 /bin/zsh', '400 300 /usr/local/bin/opencode'].join('\n');
+    assert.strictEqual(findTerminalAncestor(ps, 400), undefined);
+  });
+
+  it('aliases iTerm.app bundle to its display name iTerm2', () => {
+    const ps = ['200 1 /Applications/iTerm.app/Contents/MacOS/iTerm', '300 200 /bin/zsh', '400 300 /usr/local/bin/opencode'].join('\n');
+    assert.deepStrictEqual(findTerminalAncestor(ps, 400), { application: 'iTerm2', pid: 200 });
   });
 
   it('does not register subagent (child) sessions, only top-level sessions', (t, done) => {

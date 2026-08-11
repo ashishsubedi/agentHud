@@ -961,16 +961,21 @@ explicitly deferred in §8/§9.
 
 ## 27.2 Terminal-launched opencode only
 
-`activationContext` is produced only when opencode runs inside a terminal that
-exports `TERM_PROGRAM` (Ghostty, iTerm2, Terminal, …). Launching opencode from
-an IDE, cron, or non-terminal parent yields no context; the session row stays
-visible but is not activatable. This fails gracefully.
+`activationContext` is produced by walking the process ancestry from the
+opencode PID to the first process running from a `.app` bundle (the app that
+owns the terminal). Launching opencode under a bare-binary TUI wrapper that
+launchd re-parents (e.g. `herdr`, `tmux` server, `screen`) can sever the
+chain before any `.app` is reached; the session row stays visible but is not
+activatable. This fails gracefully.
 
-## 27.3 PID detection is first-match
+## 27.3 First-match .app ancestor
 
-The adapter finds the terminal PID via `ps -axo pid=,comm=` filtered by the
-`TERM_PROGRAM` app binary name. If multiple instances run, the first match
-wins. Verified against Ghostty; not validated for every terminal variant.
+The ancestry walk stops at the first ancestor running from a `.app` bundle
+(e.g. a terminal emulator). It does not introspect bundle metadata; the app
+name is derived from the bundle directory name, with a known alias for
+`iTerm.app` → `iTerm2`. Apps whose display name differs from their bundle
+name beyond that alias will fail the Swift identity guard (no activation,
+logged).
 
 ## 27.4 PID reuse is guarded, identity not perfect
 
