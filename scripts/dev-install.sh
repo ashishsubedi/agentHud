@@ -35,9 +35,6 @@ mkdir -p "${APP_BUNDLE}/Contents/Resources"
 cp "${BUILD_BIN}" "${APP_BUNDLE}/Contents/MacOS/AgentHUD"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/AgentHUD"
 
-# Register app bundle with macOS Launch Services
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${APP_BUNDLE}" >/dev/null 2>&1 || true
-
 cat << 'EOF_PLIST' > "${APP_BUNDLE}/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -60,6 +57,14 @@ cat << 'EOF_PLIST' > "${APP_BUNDLE}/Contents/Info.plist"
 </dict>
 </plist>
 EOF_PLIST
+
+# Sign app bundle with Apple Development / ad-hoc identity
+SIGN_ID=$(security find-identity -v -p codesigning | grep "Apple Development" | head -n 1 | cut -d '"' -f 2 || echo "-")
+echo "==> Signing AgentHUD.app with identity: ${SIGN_ID}..."
+codesign --force --deep --sign "${SIGN_ID}" "${APP_BUNDLE}" >/dev/null 2>&1 || codesign --force --deep --sign - "${APP_BUNDLE}" >/dev/null 2>&1 || true
+
+# Register app bundle with macOS Launch Services
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${APP_BUNDLE}" >/dev/null 2>&1 || true
 
 # 5. Build and install OpenCode plugin adapter
 echo "==> Building and installing OpenCode plugin adapter..."

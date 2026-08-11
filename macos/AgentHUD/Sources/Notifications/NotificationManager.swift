@@ -1,6 +1,6 @@
 import Foundation
 import os
-import UserNotifications
+@preconcurrency import UserNotifications
 
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let categoryIdentifier = "PERMISSION"
@@ -54,6 +54,9 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @un
                 Logger.notification.error("Notification authorization error: \(error.localizedDescription, privacy: .public)")
             } else {
                 Logger.notification.notice("Notification authorization result: granted=\(granted)")
+            }
+            center.getNotificationSettings { settings in
+                Logger.notification.notice("Notification authorization status: \(settings.authorizationStatus.rawValue)")
             }
         }
     }
