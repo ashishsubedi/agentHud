@@ -948,4 +948,55 @@ OpenCode = agent
 Agent HUD = attention + control surface
 ```
 
+---
+
+# 27. Limitations (documented 2026-08-11, after implementation)
+
+## 27.1 App-level activation only
+
+Level 1 activates the owning application (`NSRunningApplication.activate`).
+With multiple Ghostty windows/tabs open, macOS brings the app forward but the
+exact pane/tab shown is not controlled. Level 2 (exact pane activation) is
+explicitly deferred in §8/§9.
+
+## 27.2 Terminal-launched opencode only
+
+`activationContext` is produced only when opencode runs inside a terminal that
+exports `TERM_PROGRAM` (Ghostty, iTerm2, Terminal, …). Launching opencode from
+an IDE, cron, or non-terminal parent yields no context; the session row stays
+visible but is not activatable. This fails gracefully.
+
+## 27.3 PID detection is first-match
+
+The adapter finds the terminal PID via `ps -axo pid=,comm=` filtered by the
+`TERM_PROGRAM` app binary name. If multiple instances run, the first match
+wins. Verified against Ghostty; not validated for every terminal variant.
+
+## 27.4 PID reuse is guarded, identity not perfect
+
+`SessionActivationService` verifies the resolved process's `localizedName`
+matches `activationContext.application` (case-insensitive) before activating,
+so a recycled PID pointing at a different app is rejected (`pidMismatch`, no
+activation, logged). When the context carries no application name, only
+PID-existence is checked — an unverifiable identity is accepted.
+
+## 27.5 Context is immutable per session
+
+`activationContext` is sent once in `session.started`; `session.updated` never
+carries it. A live opencode process's terminal cannot change, so the plan's
+§11 conditional ("if the context can change") is not met and no
+`session.updated` support was built (YAGNI).
+
+## 27.6 In-memory context only
+
+Context lives in `SessionStore` in memory. HUD restart loses it; it is
+re-established on the next `session.started`. No persistence by design (ground
+rule 4).
+
+## 27.7 Best-effort activation
+
+`NSRunningApplication.activate` is user-space best effort. Fullscreen apps,
+Focus, or locked-screen states can swallow activation. No fallback is
+attempted (no AppleScript, no injected input, ground rule 6).
+
 Session activation simply closes the loop by making the HUD a fast way to return to the agent that needs attention, without turning Agent HUD into a terminal manager.
