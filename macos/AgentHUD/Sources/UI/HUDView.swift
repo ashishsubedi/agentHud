@@ -25,7 +25,12 @@ struct HUDView: View {
             if !pendingPermissions.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(pendingPermissions) { request in
-                        PermissionView(request: request) { decision in
+                        let session = store.sessions[request.sessionId]
+                        PermissionView(
+                            request: request,
+                            sessionDisplayName: session?.displayName ?? request.sessionId,
+                            projectPath: session?.projectPath
+                        ) { decision in
                             if let onResolve {
                                 onResolve(request.permissionId, decision)
                             } else {

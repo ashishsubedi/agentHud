@@ -4,15 +4,18 @@ import Foundation
 final class AgentHUDCoordinator {
     let store: SessionStore
     let notificationManager: NotificationManager
+    let alertManager: AlertManager
     private var socketServer: SocketServer?
 
     init(
         socketPath: String? = nil,
         store: SessionStore = SessionStore(),
-        notificationManager: NotificationManager = NotificationManager()
+        notificationManager: NotificationManager = NotificationManager(),
+        alertManager: AlertManager = AlertManager()
     ) {
         self.store = store
         self.notificationManager = notificationManager
+        self.alertManager = alertManager
 
         let resolvedPath: String
         if let socketPath {
@@ -25,10 +28,18 @@ final class AgentHUDCoordinator {
 
         self.socketServer = SocketServer(
             socketPath: resolvedPath,
-            onMessage: { [store, notificationManager] id, message in
+            onMessage: { [store, notificationManager, alertManager] id, message in
                 Task { @MainActor in
-                    store.handleMessage(message, connectionID: id)
+                    let isNewPermission: Bool
                     if case .permissionRequested(let payload) = message.payload {
+                        isNewPermission = store.permissions[payload.permissionId] == nil
+                    } else {
+                        isNewPermission = false
+                    }
+
+                    store.handleMessage(message, connectionID: id)
+
+                    if case .permissionRequested(let payload) = message.payload, isNewPermission {
                         if let request = store.permissions[payload.permissionId] {
                             let session = store.sessions[request.sessionId] ?? AgentSession(
                                 sessionId: request.sessionId,
@@ -41,6 +52,7 @@ final class AgentHUDCoordinator {
                                 lastUpdated: Date()
                             )
                             notificationManager.postNotification(for: request, session: session)
+                            alertManager.playPermissionAlert()
                         }
                     }
                 }

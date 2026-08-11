@@ -12,9 +12,30 @@ export interface OpenCodePluginContext {
   };
 }
 
-export function createAgentHUDAdapter(context: OpenCodePluginContext, socketPath?: string) {
+export interface AdapterOptions {
+  initialSessionId?: string;
+  displayName?: string;
+  projectPath?: string;
+}
+
+export function createAgentHUDAdapter(
+  context: OpenCodePluginContext,
+  socketPath?: string,
+  options?: AdapterOptions
+) {
+  const activeSessions = new Set<string>();
+
   const hudClient = new AgentHUDClient({
     socketPath,
+    onConnect: () => {
+      if (options?.initialSessionId) {
+        registerSession(
+          options.initialSessionId,
+          options.projectPath || process.cwd(),
+          options.displayName || 'opencode'
+        );
+      }
+    },
     onPermissionResolve: async (sessionId, permissionId, decision) => {
       try {
         const responseValue = decision === 'approve' ? 'once' : 'reject';
@@ -28,9 +49,44 @@ export function createAgentHUDAdapter(context: OpenCodePluginContext, socketPath
     }
   });
 
+  function registerSession(sessionId: string, projectPath?: string, displayName?: string) {
+    if (!sessionId) return;
+    const name = displayName || 'opencode';
+    const path = projectPath || process.cwd();
+    activeSessions.add(sessionId);
+    if (hudClient.connected) {
+      hudClient.sendSessionStarted(sessionId, path, name);
+    }
+  }
+
   hudClient.connect();
 
-  // Listen to live OpenCode event bus for permission.asked
+  // Listen to OpenCode event bus
+  context.app.event('session.created', (event: Record<string, any>) => {
+    const sid = event?.properties?.id || event?.properties?.sessionID;
+    if (sid) registerSession(sid);
+  });
+
+  context.app.event('session.started', (event: Record<string, any>) => {
+    const sid = event?.properties?.id || event?.properties?.sessionID;
+    if (sid) registerSession(sid);
+  });
+
+  context.app.event('session.idle', (event: Record<string, any>) => {
+    const sid = event?.properties?.id || event?.properties?.sessionID;
+    if (sid && hudClient.connected) {
+      hudClient.sendSessionUpdated(sid, 'idle');
+    }
+  });
+
+  context.app.event('session.ended', (event: Record<string, any>) => {
+    const sid = event?.properties?.id || event?.properties?.sessionID;
+    if (sid && hudClient.connected) {
+      hudClient.sendSessionEnded(sid);
+      activeSessions.delete(sid);
+    }
+  });
+
   context.app.event('permission.asked', (event: Record<string, any>) => {
     const props = event?.properties;
     if (!props || !props.id || !props.sessionID) {
@@ -42,6 +98,10 @@ export function createAgentHUDAdapter(context: OpenCodePluginContext, socketPath
     const permissionId = props.id as string;
     const tool = (props.permission as string) || 'unknown';
     const command = props.metadata?.command as string | undefined;
+
+    if (!activeSessions.has(sessionId)) {
+      registerSession(sessionId);
+    }
 
     if (hudClient.connected) {
       hudClient.sendPermissionRequested(sessionId, permissionId, tool, command);

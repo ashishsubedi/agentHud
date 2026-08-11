@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** M0-M8 complete. Milestone 9 planned (Session context, active session list & audio/notification alerts). Ready for M9 TDD implementation.
+> **Status:** ALL MILESTONES COMPLETE (M0-M9). Active session visibility, permission session context, and AlertManager audio alerts verified (2026-08-11).
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -2310,27 +2310,886 @@ Just a small native macOS companion that turns CLI-agent interruptions into a cl
 
 ---
 
-# 57. Milestone 9 — Session Context, Active Session Visibility & Audio/Notification Alerts
+# 57. Milestone 9 — Session Context, Active Session Visibility & Alerts
 
-> **Status: PLANNED (2026-08-11).** Requirements defined. Ready for TDD implementation.
+> **Status: COMPLETE (2026-08-11).** Implemented immediate session registration, session context headers on permission cards, complete active/idle session lists, and AlertManager audio chimes.
 
-Requirements to fulfill:
+M9 builds on the existing M0-M8 architecture without introducing new protocol
+concepts or persistence.
 
-1. **Immediate Session Registration (OpenCode Plugin Adapter):**
-   - OpenCode adapter plugin MUST send `session.started` immediately upon initialization when OpenCode starts or loads a workspace (so running sessions appear in Agent HUD even before any permissions are asked).
-   - `[ ]` OpenCode adapter sends `session.started` on plugin startup
-   - `[ ]` OpenCode adapter updates session status (`.working` / `.idle`) on prompt activity
+---
 
-2. **Session Context on Permission Cards:**
-   - `PermissionView` MUST render a session badge at the top displaying `session.displayName` and `session.projectPath` so it is immediately clear which session/project is asking for permission.
-   - `[ ]` Permission card displays session display name and project path header
+## 57.1 M9 Design Principles
 
-3. **Complete Active & Idle Sessions List:**
-   - `HUDView` MUST render all connected sessions in a dedicated section (showing green indicator for `.working` and gray indicator for `.idle`).
-   - `[ ]` HUD renders complete list of all connected sessions (both working and idle)
+M9 must preserve the existing architectural boundaries:
 
-4. **Permission Request Notifications & Audio Chime:**
-   - `AgentHUDCoordinator` / `NotificationManager` MUST post a macOS notification titled `OpenCode · [project-name]` upon receiving a `permission.requested` event.
-   - `AgentHUDCoordinator` MUST trigger an alert chime (`NSSound.beep()`) and set the menu bar icon to attention state (`🛡️!`) upon permission request.
-   - `[ ]` Permission request triggers macOS notification banner and audio chime
+- OpenCode-specific lifecycle/activity logic remains inside
+  `integrations/opencode/`.
+- Swift core remains agent-agnostic.
+- `SessionStore` remains the single source of truth for session state.
+- The menu bar popover remains the primary actionable permission UI.
+- Notifications remain secondary.
+- Agent HUD never executes commands.
+- Agent HUD never controls Ghostty.
+- No database or persistence is introduced.
+- No new third-party dependencies are introduced.
 
+M9 must also preserve the existing distinction between:
+
+```text
+Session state
+    +
+Connection state
+
+Do not introduce disconnected as an AgentStatus.
+
+57.2 M9a — OpenCode Lifecycle & Activity Research Gate
+
+Before implementing session registration or status tracking, verify the actual
+OpenCode 1.18.16 lifecycle and activity events.
+
+Do not assume that:
+
+plugin initialization == session.started
+
+The plugin may initialize after a session already exists, or may run in a
+context where session information must be obtained explicitly.
+
+Research questions
+
+Determine:
+
+How the adapter obtains the current OpenCode session ID.
+How the adapter obtains project/workspace information.
+Whether a session already exists when the plugin initializes.
+Which event(s) indicate prompt/activity start.
+Which event(s) indicate the agent becomes idle.
+Which event(s) indicate session termination.
+Whether multiple sessions can be represented by the same plugin runtime.
+Whether the observed lifecycle differs between a newly-created session and
+an already-running session.
+Research rule
+
+Use the currently installed OpenCode runtime and inspect:
+
+@opencode-ai/plugin
+
+types, implementation, and live runtime behavior.
+
+Do not invent event names.
+
+If the current OpenCode release does not expose a reliable signal for one of
+these states, stop and document the limitation rather than creating a
+heuristic that may incorrectly represent session state.
+
+Success criterion
+
+A verified mapping exists for:
+
+OpenCode runtime
+      ↓
+session identity
+      ↓
+project context
+      ↓
+working/activity state
+      ↓
+idle state
+      ↓
+session termination
+57.3 M9b — Immediate Active Session Registration
+
+The OpenCode adapter must register active sessions as soon as they are
+discoverable after plugin initialization.
+
+The semantic meaning of:
+
+session.started
+
+is:
+
+The adapter has discovered and registered an active OpenCode session.
+
+It does not mean:
+
+The plugin process has initialized.
+
+Required behavior
+
+When the adapter starts:
+
+OpenCode plugin initializes
+        ↓
+discover active session/context
+        ↓
+session.started
+        ↓
+Agent HUD
+        ↓
+SessionStore
+        ↓
+HUD displays session
+
+This must work even when the OpenCode session existed before the plugin
+finished initializing.
+
+Payload
+
+Example:
+
+{
+  "version": 1,
+  "id": "uuid",
+  "type": "session.started",
+  "timestamp": "2026-08-11T00:00:00Z",
+  "agent": "opencode",
+  "sessionId": "ses_123",
+  "payload": {
+    "projectPath": "/Users/example/project",
+    "displayName": "my-project"
+  }
+}
+Tests
+plugin initializes
+→ active session discovered
+→ session.started
+→ HUD contains session
+
+Also test:
+
+session already exists
+→ plugin initializes
+→ session discovered
+→ HUD contains session
+57.4 M9c — Session Activity & Status
+
+The adapter must translate verified OpenCode activity signals into the
+existing generic session statuses.
+
+V1 statuses remain:
+
+enum AgentStatus: String, Codable {
+    case working
+    case idle
+    case waitingForPermission
+    case error
+}
+
+M9 primarily introduces reliable transitions between:
+
+working
+idle
+Example lifecycle
+User submits prompt
+        ↓
+working
+
+Agent/tool activity
+        ↓
+working
+
+Agent finishes
+        ↓
+idle
+
+The exact OpenCode events must be determined during M9a.
+
+Do not infer status from:
+
+terminal output
+Ghostty state
+elapsed time alone
+notification delivery
+arbitrary socket inactivity
+Permission interaction
+
+If a permission is pending:
+
+working
+   ↓
+waitingForPermission
+
+When the permission is resolved:
+
+waitingForPermission
+   ↓
+working
+
+or:
+
+waitingForPermission
+   ↓
+idle
+
+depending on the verified OpenCode state.
+
+The adapter must not blindly assume that every permission resolution means
+idle.
+
+57.5 M9d — Session Context on Permission Cards
+
+PermissionView must clearly identify the session that owns the permission.
+
+The permission card must display:
+
+session.displayName
+session.projectPath
+
+before the permission details.
+
+Example:
+
+┌──────────────────────────────────────┐
+│ 🟢 my-project                       │
+│ /Users/me/projects/my-project        │
+│                                      │
+│ Permission required                  │
+│                                      │
+│ bash                                 │
+│ npm install                          │
+│                                      │
+│ [ Deny ]                 [ Approve ] │
+└──────────────────────────────────────┘
+Requirements
+
+The card must remain understandable if:
+
+multiple sessions have pending permissions,
+notifications have disappeared,
+the user opens the HUD later,
+several projects have similar permission requests.
+
+The session identity must come from the associated sessionId.
+
+Do not infer session identity from:
+
+command
+project name alone
+notification title
+connection order
+57.6 M9e — Complete Active Session List
+
+HUDView must display all currently connected sessions in a dedicated
+session section.
+
+Example:
+
+┌─────────────────────────────────────┐
+│ Agent HUD                       ⚙  │
+├─────────────────────────────────────┤
+│                                     │
+│ Sessions                            │
+│                                     │
+│ 🟢 backend       Working             │
+│    /Users/me/backend                │
+│                                     │
+│ ⚪ frontend      Idle                │
+│    /Users/me/frontend               │
+│                                     │
+│ 🟢 research      Working             │
+│    /Users/me/research               │
+│                                     │
+├─────────────────────────────────────┤
+│ Permission Required                 │
+│                                     │
+│ 🟢 backend                          │
+│ bash: npm install                   │
+│                                     │
+│ [ Deny ]              [ Approve ]  │
+└─────────────────────────────────────┘
+Session indicators
+
+Use:
+
+working → green indicator
+idle    → gray indicator
+
+For:
+
+waitingForPermission
+
+the permission attention state should take precedence visually.
+
+Complete list requirement
+
+If three sessions are connected:
+
+A
+B
+C
+
+all three must appear.
+
+Do not display only:
+
+the currently active session,
+the session with a permission,
+the most recently updated session.
+57.7 M9f — Session vs Connection State
+
+Keep connection state separate from AgentStatus.
+
+Conceptually:
+
+AgentSession
+    │
+    ├── status
+    │     ├── working
+    │     ├── idle
+    │     ├── waitingForPermission
+    │     └── error
+    │
+    └── connection
+          ├── connected
+          └── disconnected
+
+Do not add:
+
+AgentStatus.disconnected
+
+When the connection disappears:
+
+connection = disconnected
+
+Existing permission cleanup rules continue to apply.
+
+The HUD must never display an actionable permission whose owning connection
+is no longer valid.
+
+57.8 M9g — Permission Notification
+
+When a new permission.requested event is accepted by the coordinator,
+NotificationManager must create a macOS notification.
+
+Notification title:
+
+OpenCode · [project-name]
+
+Example:
+
+OpenCode · backend
+
+Notification body should contain enough information to identify the request,
+for example:
+
+bash: npm install
+/Users/me/backend
+
+The notification must use:
+
+permissionId
+
+as its request identifier.
+
+Existing notification actions remain:
+
+Approve
+Deny
+57.9 M9h — Permission Audio Alert
+
+A new permission request must produce an audio alert.
+
+For V1:
+
+NSSound.beep()
+
+is sufficient.
+
+However, audio playback must be isolated behind an abstraction.
+
+Recommended:
+
+AgentHUDCoordinator
+        │
+        ├── NotificationManager
+        │
+        └── AlertManager
+                │
+                └── NSSound.beep()
+
+Example:
+
+final class AlertManager {
+    func playPermissionAlert() {
+        NSSound.beep()
+    }
+}
+
+Do not call NSSound.beep() directly throughout the application.
+
+This keeps future support for:
+
+configurable sounds
+mute
+different alert types
+alert preferences
+
+outside the coordinator.
+
+57.10 M9i — Menu Bar Attention State
+
+When at least one permission is pending:
+
+HUD attention = true
+
+The menu bar icon must enter an attention state.
+
+The exact visual representation should remain a UI implementation detail.
+
+Do not make an emoji such as:
+
+🛡️!
+
+part of the protocol or state model.
+
+Use a semantic state:
+
+enum HUDAttentionState {
+    case normal
+    case permissionRequired
+}
+Priority
+
+Permission attention takes precedence over normal activity indicators.
+
+Example:
+
+working session
+    → normal icon
+
+permission pending
+    → attention icon
+
+The attention state remains active while at least one permission is pending.
+
+After the final pending permission reaches a terminal state:
+
+attention → normal
+57.11 M9j — Alert Deduplication
+
+A permission request must produce:
+
+one notification
+one audio alert
+
+per unique:
+
+permissionId
+
+If the same permission event is received again:
+
+permission.requested(per_123)
+permission.requested(per_123)
+
+the second event must not produce:
+
+another notification
+another audio alert
+another permission entry
+
+Instead:
+
+ignore duplicate
+
+This uses the same permission identity rule already established in V1.
+
+Deduplication must never be based on:
+
+command
+patterns
+tool
+description
+
+Only:
+
+permissionId
+
+is authoritative.
+
+57.12 M9k — Multiple Simultaneous Permissions
+
+Multiple different permissions must remain independently actionable.
+
+Example:
+
+session A → permission A
+session B → permission B
+session C → permission C
+
+The HUD must display all pending permissions.
+
+Resolving A must not affect B or C.
+
+Example:
+
+Approve A
+
+results in:
+
+A → terminal state
+B → pending
+C → pending
+
+The menu bar attention state remains active while B or C is pending.
+
+57.13 M9l — Notification-Unavailable Path
+
+Notifications remain secondary.
+
+If notification authorization is denied:
+
+permission.requested
+        ↓
+HUD permission appears
+        ↓
+audio alert may play
+        ↓
+menu bar attention state
+        ↓
+Approve / Deny from HUD
+
+The permission must remain fully actionable.
+
+M9 must not introduce any dependency on notification delivery.
+
+Test:
+
+notifications denied
+→ permission still appears in HUD
+→ Approve works
+→ Deny works
+57.14 M9m — Session Termination Cleanup
+
+When a session terminates:
+
+session.ended
+
+the HUD must:
+
+Remove or mark the session according to the existing V1 lifecycle policy.
+Cancel all pending permissions belonging to that session.
+Remove associated notifications.
+Ensure no stale Approve/Deny action remains valid.
+Leave unrelated sessions untouched.
+
+Example:
+
+A pending
+B pending
+
+session A ends
+
+A → cancelled
+B → pending
+
+The menu bar attention state remains active because B still has a pending
+permission.
+
+57.15 M9n — TDD Test Matrix
+
+M9 implementation must begin with tests for state and event behavior before
+the final UI wiring.
+
+Session registration
+plugin initializes
+→ session discovered
+→ session.started
+→ session appears in SessionStore
+Existing session
+session already exists
+→ plugin initializes
+→ session discovered
+→ session appears in HUD
+Multiple sessions
+A starts
+B starts
+C starts
+
+→ A, B, C all appear
+Status transitions
+A working
+→ green indicator
+
+A idle
+→ gray indicator
+
+B working
+→ green indicator
+Permission context
+permission.requested(session=A)
+→ permission card displays A's displayName
+→ permission card displays A's projectPath
+Notification
+permission.requested(per_123)
+→ exactly one notification
+→ notification title identifies project
+Audio
+permission.requested(per_123)
+→ exactly one alert invocation
+Duplicate permission
+permission.requested(per_123)
+permission.requested(per_123)
+
+→ one permission
+→ one notification
+→ one audio alert
+Multiple permissions
+per_123
+per_456
+
+→ both remain independently actionable
+Resolution
+Approve per_123
+
+→ per_123 terminal
+→ per_456 remains pending
+→ attention remains active
+Final resolution
+Approve per_123
+Approve per_456
+
+→ no pending permissions
+→ attention clears
+Notification disabled
+notification authorization denied
+
+→ HUD permission remains visible
+→ HUD Approve works
+→ HUD Deny works
+Session termination
+session A ends
+
+→ A permissions cancelled
+→ A removed/closed according to lifecycle policy
+→ B remains unaffected
+57.16 M9o — Multi-Session Integration Test
+
+Run:
+
+OpenCode session A
+OpenCode session B
+OpenCode session C
+
+Verify:
+
+Agent HUD
+├── A
+├── B
+└── C
+
+Then:
+
+A → working
+B → idle
+C → working
+
+Verify the HUD displays:
+
+🟢 A
+⚪ B
+🟢 C
+
+Then trigger:
+
+A → permission
+
+Verify:
+
+notification: OpenCode · A
+audio alert
+attention icon
+permission card identifies A
+
+Then trigger:
+
+B → permission
+
+Verify:
+
+A permission remains
+B permission appears
+both remain independently actionable
+
+Resolve A.
+
+Verify:
+
+A permission disappears
+B permission remains
+attention remains active
+
+Resolve B.
+
+Verify:
+
+no pending permissions
+attention clears
+
+Finally terminate A.
+
+Verify:
+
+A disappears
+B/C remain unaffected
+57.17 M9 Success Criteria
+
+M9 is complete when all of the following are true:
+
+ M9a: OpenCode lifecycle/activity behavior verified against the current
+runtime.
+ M9b: Active sessions are registered immediately after adapter
+initialization/discovery.
+ Existing sessions can be represented even if they predate plugin
+initialization.
+ Session identity is derived from OpenCode session context.
+ Project path is associated with the correct session.
+ Working/idle state is based on verified OpenCode signals.
+ Session status remains separate from connection status.
+ Permission cards display session name.
+ Permission cards display project path.
+ HUD displays all connected sessions.
+ Working sessions have a green indicator.
+ Idle sessions have a gray indicator.
+ Pending permissions visibly override normal activity state.
+ New permissions generate one macOS notification.
+ Notification title identifies the OpenCode project.
+ New permissions generate one audio alert.
+ Menu bar enters semantic permission-attention state.
+ Duplicate permission events do not duplicate notifications.
+ Duplicate permission events do not duplicate audio alerts.
+ Multiple simultaneous permissions remain independent.
+ Resolving one permission does not affect another.
+ Notification-disabled mode remains fully actionable.
+ Session termination cleans up its pending permissions.
+ Session termination does not affect unrelated sessions.
+ All M9 TDD tests pass.
+ Three simultaneous OpenCode sessions pass the integration test.
+ No new database, dependency, or protocol concept was introduced.
+57.18 Recommended Implementation Order
+
+The coding agent should follow this exact order:
+
+                    ┌────────────────────────────┐
+                    │ M9a: Research              │
+                    │ OpenCode lifecycle/events  │
+                    └─────────────┬──────────────┘
+                                  │
+                                  ▼
+                    ┌────────────────────────────┐
+                    │ M9b: Session Registration  │
+                    │ + tests                    │
+                    └─────────────┬──────────────┘
+                                  │
+                                  ▼
+                    ┌────────────────────────────┐
+                    │ M9c: Activity + Status      │
+                    │ + tests                    │
+                    └─────────────┬──────────────┘
+                                  │
+                                  ▼
+                    ┌────────────────────────────┐
+                    │ M9d: Permission Context    │
+                    │ + session list             │
+                    └─────────────┬──────────────┘
+                                  │
+                                  ▼
+                    ┌────────────────────────────┐
+                    │ M9e: Notifications          │
+                    │ + deduplication             │
+                    └─────────────┬──────────────┘
+                                  │
+                                  ▼
+                    ┌────────────────────────────┐
+                    │ M9f: AlertManager           │
+                    │ + audio                     │
+                    └─────────────┬──────────────┘
+                                  │
+                                  ▼
+                    ┌────────────────────────────┐
+                    │ M9g: Attention State        │
+                    │ + cleanup                   │
+                    └─────────────┬──────────────┘
+                                  │
+                                  ▼
+                    ┌────────────────────────────┐
+                    │ M9h: Multi-session          │
+                    │ Integration Test            │
+                    └────────────────────────────┘
+
+Do not begin with UI changes before M9a has established the real OpenCode
+lifecycle/activity signals.
+
+57.19 M9 Non-Goals
+
+Do not implement:
+
+custom notification sounds
+notification preferences
+sound settings UI
+session persistence
+session history
+database
+session search
+session grouping
+subagent hierarchy
+tool lifecycle visualization
+remote sessions
+cloud synchronization
+heartbeat protocol
+new protocol message types
+terminal/Ghostty integration
+
+These remain deferred.
+
+57.20 M9 Architectural Outcome
+
+After M9, the runtime model becomes:
+
+                    OpenCode
+                       │
+                       │ verified lifecycle/events
+                       ▼
+              OpenCode Adapter
+                       │
+          ┌────────────┼─────────────┐
+          │            │             │
+          ▼            ▼             ▼
+      Session       Status       Permission
+      Context       Updates       Requests
+          │            │             │
+          └────────────┼─────────────┘
+                       │
+                 Unix Socket
+                       │
+                       ▼
+                Agent HUD Core
+                       │
+              ┌────────┼─────────┐
+              │        │         │
+              ▼        ▼         ▼
+          Session   Permission  Alerts
+            HUD       HUD       │
+              │        │        ├── Notification
+              │        │        └── Audio
+              │        │
+              └────────┴───────────┐
+                                   ▼
+                              User Action
+                                   │
+                                   ▼
+                            permission.resolve
+                                   │
+                                   ▼
+                              OpenCode
+
+The core principle remains:
+
+Ghostty remains the workspace.
+OpenCode remains the agent.
+Agent HUD becomes the attention and permission control surface.
+
+M9 should make Agent HUD useful continuously, rather than only when a
+permission request occurs.
+
+
+This version is the one I'd hand to the coding agent. It keeps your original intent intact while making the **OpenCode lifecycle ambiguity and alert behavior explicit**, which are the two areas most likely to cause problems during implementation.

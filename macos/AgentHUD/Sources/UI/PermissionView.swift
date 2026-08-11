@@ -2,10 +2,30 @@ import SwiftUI
 
 struct PermissionView: View {
     let request: PermissionRequest
+    var sessionDisplayName: String? = nil
+    var projectPath: String? = nil
     var onResolve: ((PermissionDecision) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let sessionDisplayName, !sessionDisplayName.isEmpty {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 8, height: 8)
+                    Text(sessionDisplayName)
+                        .font(.caption.bold())
+                    if let projectPath, !projectPath.isEmpty {
+                        Text(projectPath)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .padding(.bottom, 2)
+            }
+
             HStack {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundColor(.orange)

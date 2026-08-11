@@ -156,4 +156,78 @@ describe('OpenCode Adapter', () => {
       }, 50);
     });
   });
+
+  it('registers session.started immediately on connection and handles session activity events', (t, done) => {
+    let receivedSessionStarted = false;
+    let receivedSessionUpdatedWorking = false;
+    let receivedSessionUpdatedIdle = false;
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started') {
+            receivedSessionStarted = true;
+            assert.strictEqual(msg.sessionId, 'ses_init_1');
+          } else if (msg?.type === 'session.updated') {
+            if (msg.payload.status === 'working') {
+              receivedSessionUpdatedWorking = true;
+            } else if (msg.payload.status === 'idle') {
+              receivedSessionUpdatedIdle = true;
+            }
+          }
+        }
+      });
+    });
+
+    let sessionCreatedHandler: ((e: any) => void) | null = null;
+    let sessionIdleHandler: ((e: any) => void) | null = null;
+    let adapter: ReturnType<typeof createAgentHUDAdapter>;
+
+    const mockContext = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true
+      },
+      app: {
+        event: (eventName: string, handler: any) => {
+          if (eventName === 'session.created' || eventName === 'session.started') {
+            sessionCreatedHandler = handler;
+          } else if (eventName === 'session.idle') {
+            sessionIdleHandler = handler;
+          }
+        }
+      }
+    };
+
+    server.listen(socketPath, () => {
+      adapter = createAgentHUDAdapter(mockContext, socketPath, {
+        initialSessionId: 'ses_init_1',
+        displayName: 'my-project',
+        projectPath: '/tmp/my-project'
+      });
+
+      setTimeout(() => {
+        assert.strictEqual(receivedSessionStarted, true, 'expected session.started message');
+        if (sessionIdleHandler) {
+          sessionIdleHandler({ properties: { sessionID: 'ses_init_1' } });
+        }
+        setTimeout(() => {
+          assert.strictEqual(receivedSessionUpdatedIdle, true, 'expected session.updated idle');
+          adapter.shutdown();
+          done();
+        }, 50);
+      }, 50);
+    });
+  });
 });

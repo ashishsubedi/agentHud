@@ -15,7 +15,12 @@ export interface OpenCodePluginContext {
         event: (eventName: string, handler: (event: Record<string, any>) => Promise<void> | void) => void;
     };
 }
-export declare function createAgentHUDAdapter(context: OpenCodePluginContext, socketPath?: string): {
+export interface AdapterOptions {
+    initialSessionId?: string;
+    displayName?: string;
+    projectPath?: string;
+}
+export declare function createAgentHUDAdapter(context: OpenCodePluginContext, socketPath?: string, options?: AdapterOptions): {
     hudClient: AgentHUDClient;
     shutdown: () => void;
 };
