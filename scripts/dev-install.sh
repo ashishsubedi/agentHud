@@ -71,10 +71,10 @@ echo "==> Building and installing OpenCode plugin adapter..."
 cd "${REPO_DIR}/integrations/opencode"
 npm run build
 
-OPENCODE_PLUGINS_DIR="${HOME}/.opencode/plugins/agent-hud"
-mkdir -p "${OPENCODE_PLUGINS_DIR}"
-
-cp -r "${REPO_DIR}/integrations/opencode/"* "${OPENCODE_PLUGINS_DIR}/"
+for DIR in "${HOME}/.config/opencode/plugins/agent-hud" "${HOME}/.opencode/plugins/agent-hud"; do
+  mkdir -p "${DIR}"
+  cp -r "${REPO_DIR}/integrations/opencode/"* "${DIR}/"
+done
 
 # 6. Diagnostics & Verification
 echo ""
@@ -83,7 +83,7 @@ echo "  Agent HUD Development Installation Complete!"
 echo "========================================================"
 echo "  • App location: ${APP_BUNDLE}"
 echo "  • Socket dir:   ${APP_SUPPORT_DIR}"
-echo "  • Plugin dir:   ${OPENCODE_PLUGINS_DIR}"
+echo "  • Plugin dir:   ${HOME}/.config/opencode/plugins/agent-hud"
 echo ""
 echo "Note (macOS 26 notifications):"
 echo "  If notifications do not appear on local builds, enable"
