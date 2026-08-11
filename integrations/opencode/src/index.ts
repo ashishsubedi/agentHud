@@ -66,6 +66,7 @@ export function createAgentHUDAdapter(
   options?: AdapterOptions
 ) {
   const activeSessions = new Set<string>();
+  const subagentSessions = new Set<string>();
 
   const projectPath = options?.projectPath || input.directory || process.cwd();
   const displayName = options?.displayName || input.project?.name || path.basename(projectPath) || 'opencode';
@@ -95,6 +96,7 @@ export function createAgentHUDAdapter(
 
   function registerSession(sessionId: string) {
     if (!sessionId || sessionId.startsWith('per_') || sessionId.startsWith('msg_') || sessionId.startsWith('part_') || sessionId.startsWith('call_')) return;
+    if (subagentSessions.has(sessionId)) return;
     if (activeSessions.has(sessionId)) return;
     activeSessions.add(sessionId);
     if (hudClient.connected) {
@@ -112,6 +114,14 @@ export function createAgentHUDAdapter(
         if (!event) return;
         const type = event.type;
         const sid = extractSessionId(event);
+
+        if (
+          (type === 'session.created' || type === 'session.updated' || type === 'session.started') &&
+          event?.properties?.info?.parentID &&
+          typeof event?.properties?.info?.id === 'string'
+        ) {
+          subagentSessions.add(event.properties.info.id);
+        }
 
         if (type === 'session.ended' || type === 'session.deleted') {
           if (sid && hudClient.connected) {

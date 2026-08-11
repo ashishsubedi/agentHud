@@ -215,6 +215,68 @@ describe('OpenCode Adapter', () => {
     });
   });
 
+  it('does not register subagent (child) sessions, only top-level sessions', (t, done) => {
+    const started: string[] = [];
+    let permissionFromChild: string | null = null;
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started') {
+            started.push(msg.sessionId ?? '');
+          } else if (msg?.type === 'permission.requested') {
+            permissionFromChild = msg.sessionId ?? null;
+          }
+        }
+      });
+    });
+
+    let adapter: ReturnType<typeof createAgentHUDAdapter>;
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true
+      }
+    };
+
+    server.listen(socketPath, () => {
+      adapter = createAgentHUDAdapter(mockInput, socketPath);
+
+      setTimeout(() => {
+        const childSession = { id: 'ses_child_1', directory: '/tmp/p', parentID: 'ses_parent_1', title: 'Child session - x', time: { created: 1, updated: 1 } };
+        const parentSession = { id: 'ses_parent_1', directory: '/tmp/p', title: 'New session - x', time: { created: 1, updated: 1 } };
+
+        adapter.hooks.event({ event: { type: 'session.created', properties: { info: childSession } } });
+        adapter.hooks.event({ event: { type: 'session.created', properties: { info: parentSession } } });
+        adapter.hooks.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_child_1' } } });
+        adapter.hooks.event({
+          event: {
+            type: 'permission.asked',
+            properties: { id: 'per_child_1', sessionID: 'ses_child_1', permission: 'bash', metadata: {} }
+          }
+        });
+
+        setTimeout(() => {
+          adapter.shutdown();
+          assert.deepStrictEqual(started, ['ses_parent_1'], 'child session must not be registered as a HUD session');
+          assert.strictEqual(permissionFromChild, 'ses_child_1', 'permission handling for child sessions must still work');
+          done();
+        }, 50);
+      }, 50);
+    });
+  });
+
   it('includes the git branch in session.started when project is a git repo', (t, done) => {
     const repoDir = fs.mkdtempSync(path.join(tmpDir, 'repo-'));
     let receivedBranch: string | undefined;
