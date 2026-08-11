@@ -204,4 +204,122 @@ struct CoordinatorTests {
             Issue.record("Expected permissionResolve payload")
         }
     }
+
+    // MARK: - Question path (M10, §60.7-60.8)
+
+    private func makeQuestionMessage(questionId: String, sessionId: String) -> IPCMessage {
+        IPCMessage(
+            version: 1, id: "mq-\(questionId)", timestamp: Date(), agent: "opencode",
+            sessionId: sessionId, type: .questionRequested,
+            payload: .questionRequested(QuestionRequestedPayload(
+                questionId: questionId, tool: "question",
+                questions: [QuestionItem(question: "Pick A or B?", header: "Choice",
+                                         options: [QuestionOption(label: "A"), QuestionOption(label: "B")])]))
+        )
+    }
+
+    @Test func coordinatorResolveQuestionSendsMessageOverSocket() async throws {
+        let base = try makeBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let socketPath = AppSupport.directoryURL(in: base).appendingPathComponent("agent-hud.sock").path
+
+        let store = SessionStore()
+        let coordinator = AgentHUDCoordinator(socketPath: socketPath, store: store)
+        try coordinator.start()
+        defer { coordinator.stop() }
+
+        let client = try TestClient.connect(to: socketPath)
+        defer { client.close() }
+
+        let startMsg = IPCMessage(
+            version: 1, id: "qmsg-start", timestamp: Date(), agent: "opencode",
+            sessionId: "qses-1", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        client.send(line: String(decoding: try IPCMessage.encode(startMsg), as: UTF8.self))
+        _ = try client.readLine()
+
+        client.send(line: String(decoding: try IPCMessage.encode(makeQuestionMessage(questionId: "que-1", sessionId: "qses-1")), as: UTF8.self))
+        _ = try client.readLine()
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(store.questions["que-1"]?.state == .pending)
+
+        coordinator.resolveQuestion(id: "que-1", decision: .answer, answers: [["A"]])
+        #expect(store.questions["que-1"]?.state == .answered)
+
+        let line = try client.readLine()
+        #expect(line != nil)
+        let responseMsg = try IPCMessage.decode(Data((line ?? "").utf8))
+        #expect(responseMsg.type == .questionResolve)
+        if case .questionResolve(let payload) = responseMsg.payload {
+            #expect(payload.questionId == "que-1")
+            #expect(payload.decision == .answer)
+            #expect(payload.answers == [["A"]])
+        } else {
+            Issue.record("Expected questionResolve payload")
+        }
+    }
+
+    @Test func questionNotificationSlotMapsToSingleSelectOptionLabel() async throws {
+        let base = try makeBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let socketPath = AppSupport.directoryURL(in: base).appendingPathComponent("agent-hud.sock").path
+
+        let store = SessionStore()
+        let coordinator = AgentHUDCoordinator(socketPath: socketPath, store: store)
+        try coordinator.start()
+        defer { coordinator.stop() }
+
+        let client = try TestClient.connect(to: socketPath)
+        defer { client.close() }
+        client.send(line: String(decoding: try IPCMessage.encode(makeQuestionMessage(questionId: "que-q", sessionId: "qses-1")), as: UTF8.self))
+        _ = try client.readLine()
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        coordinator.resolveQuestionFromNotification(questionId: "que-q", slot: 1)
+        #expect(store.questions["que-q"]?.state == .answered)
+
+        let line = try client.readLine()
+        #expect(line != nil)
+        let responseMsg = try IPCMessage.decode(Data((line ?? "").utf8))
+        if case .questionResolve(let payload) = responseMsg.payload {
+            #expect(payload.decision == .answer)
+            #expect(payload.answers == [["B"]])
+        } else {
+            Issue.record("Expected questionResolve payload")
+        }
+    }
+
+    @Test func questionNotificationInvalidSlotFallsThroughToOpenHUD() {
+        let store = SessionStore()
+        store.handleMessage(makeQuestionMessage(questionId: "que-q", sessionId: "qses-1"), connectionID: 1)
+        let coordinator = AgentHUDCoordinator(store: store)
+        var opened = false
+        coordinator.onOpenHUD = { opened = true }
+
+        coordinator.resolveQuestionFromNotification(questionId: "que-q", slot: 9)
+        #expect(store.questions["que-q"]?.state == .pending)
+        #expect(opened)
+
+        coordinator.resolveQuestionFromNotification(questionId: "que-q", slot: nil)
+        #expect(store.questions["que-q"]?.state == .pending)
+        #expect(opened)
+    }
+
+    @Test func questionNotificationForStaleQuestionIgnored() {
+        let store = SessionStore()
+        let coordinator = AgentHUDCoordinator(store: store)
+        var opened = false
+        coordinator.onOpenHUD = { opened = true }
+
+        coordinator.resolveQuestionFromNotification(questionId: "que-missing", slot: 0)
+        #expect(store.questions.isEmpty)
+        #expect(!opened)
+    }
+
+    @Test func coordinatorDefaultInitHasEmptyQuestionStore() {
+        let coordinator = AgentHUDCoordinator()
+        #expect(coordinator.store.questions.isEmpty)
+    }
 }

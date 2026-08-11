@@ -4,7 +4,8 @@ import * as os from 'node:os';
 import * as crypto from 'node:crypto';
 import type {
   MessageEnvelope,
-  PermissionResolvePayload
+  PermissionResolvePayload,
+  QuestionResolvePayload
 } from './protocol.js';
 import {
   encodeMessage,
@@ -15,6 +16,7 @@ export interface AgentHUDClientOptions {
   socketPath?: string;
   agentVersion?: string;
   onPermissionResolve?: (sessionId: string, permissionId: string, decision: 'approve' | 'always' | 'deny') => void;
+  onQuestionResolve?: (sessionId: string, questionId: string, decision: 'answer' | 'reject', answers: string[][]) => void;
   onConnect?: () => void;
   onDisconnect?: () => void;
 }
@@ -32,6 +34,7 @@ export class AgentHUDClient {
   private isClosedExplicitly = false;
   private clientId: string;
   private onPermissionResolve?: (sessionId: string, permissionId: string, decision: 'approve' | 'always' | 'deny') => void;
+  private onQuestionResolve?: (sessionId: string, questionId: string, decision: 'answer' | 'reject', answers: string[][]) => void;
   private onConnect?: () => void;
   private onDisconnect?: () => void;
 
@@ -42,6 +45,7 @@ export class AgentHUDClient {
     this.agentVersion = options.agentVersion || '1.0.0';
     this.clientId = crypto.randomUUID();
     this.onPermissionResolve = options.onPermissionResolve;
+    this.onQuestionResolve = options.onQuestionResolve;
     this.onConnect = options.onConnect;
     this.onDisconnect = options.onDisconnect;
   }
@@ -145,6 +149,23 @@ export class AgentHUDClient {
     });
   }
 
+  public sendQuestionRequested(
+    sessionId: string,
+    questionId: string,
+    questions: unknown[],
+    tool?: string
+  ): boolean {
+    return this.send({
+      version: 1,
+      id: crypto.randomUUID(),
+      type: 'question.requested',
+      timestamp: new Date().toISOString(),
+      agent: 'opencode',
+      sessionId,
+      payload: { questionId, tool, questions }
+    });
+  }
+
   public sendPermissionRequested(
     sessionId: string,
     permissionId: string,
@@ -197,6 +218,13 @@ export class AgentHUDClient {
       if (msg.sessionId && payload?.permissionId && payload?.decision) {
         if (this.onPermissionResolve) {
           this.onPermissionResolve(msg.sessionId, payload.permissionId, payload.decision);
+        }
+      }
+    } else if (msg.type === 'question.resolve') {
+      const payload = msg.payload as unknown as QuestionResolvePayload;
+      if (msg.sessionId && payload?.questionId && payload?.decision) {
+        if (this.onQuestionResolve) {
+          this.onQuestionResolve(msg.sessionId, payload.questionId, payload.decision, payload.answers ?? []);
         }
       }
     }

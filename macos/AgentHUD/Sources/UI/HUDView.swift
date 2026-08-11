@@ -3,6 +3,7 @@ import SwiftUI
 struct HUDView: View {
     let store: SessionStore
     var onResolve: ((String, PermissionDecision) -> Void)? = nil
+    var onResolveQuestion: ((String, QuestionDecision, [[String]]) -> Void)? = nil
     var onActivateSession: ((String) -> Void)? = nil
     var onHeightChange: ((CGFloat) -> Void)? = nil
 
@@ -35,6 +36,10 @@ struct HUDView: View {
         store.permissionOrder.compactMap { store.permissions[$0] }.filter { $0.state == .pending }
     }
 
+    var pendingQuestions: [QuestionRequest] {
+        store.questionOrder.compactMap { store.questions[$0] }.filter { $0.state == .pending }
+    }
+
     var orderedSessions: [AgentSession] {
         store.sessionOrder.compactMap { store.sessions[$0] }
     }
@@ -46,11 +51,39 @@ struct HUDView: View {
                 HStack {
                     Image(systemName: store.statusIconName)
                         .font(.title3)
-                        .foregroundColor(pendingPermissions.isEmpty ? .primary : .orange)
+                        .foregroundColor(pendingPermissions.isEmpty && pendingQuestions.isEmpty ? .primary : .orange)
                     Text("Agent HUD")
                         .font(.title3)
                         .fontWeight(.bold)
                     Spacer()
+                }
+
+                // Pending questions (top priority, §60.9)
+                if !pendingQuestions.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(pendingQuestions) { request in
+                            let session = store.sessions[request.sessionId]
+                            QuestionView(
+                                request: request,
+                                sessionDisplayName: session?.displayName ?? request.sessionId,
+                                projectPath: session?.projectPath,
+                                isActivatable: session?.activationContext != nil,
+                                onActivate: {
+                                    if let onActivateSession {
+                                        onActivateSession(request.sessionId)
+                                    }
+                                }
+                            ) { decision, answers in
+                                if let onResolveQuestion {
+                                    onResolveQuestion(request.questionId, decision, answers)
+                                } else {
+                                    store.resolveQuestion(id: request.questionId, decision: decision, answers: answers)
+                                }
+                            }
+                        }
+                    }
+
+                    Divider()
                 }
 
                 // Pending permissions (top priority)

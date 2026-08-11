@@ -34,6 +34,27 @@ export interface SessionUpdatedPayload {
     status: 'idle' | 'working';
     currentTool?: string;
 }
+export interface QuestionOptionPayload {
+    label: string;
+    description?: string;
+}
+export interface QuestionItemPayload {
+    question: string;
+    header: string;
+    options?: QuestionOptionPayload[];
+    multiple?: boolean;
+    custom?: boolean;
+}
+export interface QuestionRequestedPayload {
+    questionId: string;
+    tool?: string;
+    questions: QuestionItemPayload[];
+}
+export interface QuestionResolvePayload {
+    questionId: string;
+    decision: 'answer' | 'reject';
+    answers: string[][];
+}
 export interface PermissionRequestedPayload {
     permissionId: string;
     tool: string;

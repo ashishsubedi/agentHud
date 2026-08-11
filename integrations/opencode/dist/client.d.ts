@@ -3,6 +3,7 @@ export interface AgentHUDClientOptions {
     socketPath?: string;
     agentVersion?: string;
     onPermissionResolve?: (sessionId: string, permissionId: string, decision: 'approve' | 'always' | 'deny') => void;
+    onQuestionResolve?: (sessionId: string, questionId: string, decision: 'answer' | 'reject', answers: string[][]) => void;
     onConnect?: () => void;
     onDisconnect?: () => void;
 }
@@ -19,6 +20,7 @@ export declare class AgentHUDClient {
     private isClosedExplicitly;
     private clientId;
     private onPermissionResolve?;
+    private onQuestionResolve?;
     private onConnect?;
     private onDisconnect?;
     constructor(options?: AgentHUDClientOptions);
@@ -32,6 +34,7 @@ export declare class AgentHUDClient {
     }): boolean;
     sendSessionUpdated(sessionId: string, status: 'idle' | 'working', currentTool?: string): boolean;
     sendSessionEnded(sessionId: string): boolean;
+    sendQuestionRequested(sessionId: string, questionId: string, questions: unknown[], tool?: string): boolean;
     sendPermissionRequested(sessionId: string, permissionId: string, tool: string, command?: string, workingDirectory?: string, description?: string): boolean;
     private sendHello;
     private handleMessage;

@@ -249,4 +249,130 @@ struct SessionStoreTests {
         store.handleMessage(permMsg, connectionID: 1)
         #expect(store.statusIconName == "exclamationmark.shield.fill")
     }
+
+    // MARK: - Question store behavior (M10, §60.6)
+
+    private func makeQuestionMessage(questionId: String, sessionId: String, connectionID: Int = 1, count: Int = 1)
+        -> IPCMessage {
+        IPCMessage(
+            version: 1, id: "q-\(questionId)", timestamp: Date(), agent: "opencode",
+            sessionId: sessionId, type: .questionRequested,
+            payload: .questionRequested(QuestionRequestedPayload(
+                questionId: questionId, tool: "question",
+                questions: (0..<count).map { i in
+                    QuestionItem(question: "Q\(i)?", header: "H\(i)",
+                                 options: [QuestionOption(label: "A"), QuestionOption(label: "B")])
+                }))
+        )
+    }
+
+    @Test func questionRequestedAddsQuestion() {
+        let store = SessionStore()
+        store.handleMessage(makeQuestionMessage(questionId: "que_1", sessionId: "ses_1"), connectionID: 1)
+        #expect(store.questionOrder == ["que_1"])
+        #expect(store.questions["que_1"]?.state == .pending)
+        #expect(store.questions["que_1"]?.questionId == "que_1")
+        #expect(store.questions["que_1"]?.sessionId == "ses_1")
+        #expect(store.questions["que_1"]?.questions.count == 1)
+    }
+
+    @Test func duplicateQuestionIdIgnored() {
+        let store = SessionStore()
+        let first = IPCMessage(
+            version: 1, id: "q1", timestamp: Date(), agent: "opencode",
+            sessionId: "ses_1", type: .questionRequested,
+            payload: .questionRequested(QuestionRequestedPayload(
+                questionId: "que_1", questions: [QuestionItem(question: "first", header: "A")]))
+        )
+        let second = IPCMessage(
+            version: 1, id: "q2", timestamp: Date(), agent: "opencode",
+            sessionId: "ses_1", type: .questionRequested,
+            payload: .questionRequested(QuestionRequestedPayload(
+                questionId: "que_1", questions: [QuestionItem(question: "second", header: "B")]))
+        )
+        store.handleMessage(first, connectionID: 1)
+        store.handleMessage(second, connectionID: 1)
+        #expect(store.questionOrder == ["que_1"])
+        #expect(store.questions["que_1"]?.questions.first?.question == "first")
+    }
+
+    @Test func emptyQuestionsRequestNotRecorded() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "q1", timestamp: Date(), agent: "opencode",
+                       sessionId: "ses_1", type: .questionRequested,
+                       payload: .questionRequested(QuestionRequestedPayload(questionId: "que_1", questions: []))),
+            connectionID: 1
+        )
+        #expect(store.questions.isEmpty)
+    }
+
+    @Test func questionResolveUpdatesOrderAndState() {
+        let store = SessionStore()
+        store.handleMessage(makeQuestionMessage(questionId: "que_1", sessionId: "ses_1"), connectionID: 1)
+        store.handleMessage(makeQuestionMessage(questionId: "que_2", sessionId: "ses_1"), connectionID: 1)
+        #expect(store.questionOrder == ["que_1", "que_2"])
+
+        store.handleMessage(
+            IPCMessage(version: 1, id: "r1", timestamp: Date(), agent: "agenthud",
+                       sessionId: "ses_1", type: .questionResolve,
+                       payload: .questionResolve(QuestionResolvePayload(questionId: "que_1", decision: .answer, answers: [["A"]]))),
+            connectionID: 1
+        )
+        #expect(store.questions["que_1"]?.state == .answered)
+        #expect(store.questionOrder == ["que_2"])
+    }
+
+    @Test func sessionEndedCancelsQuestionsOfThatSessionOnly() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "s1", timestamp: Date(), agent: "opencode",
+                       sessionId: "ses_1", type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "a"))),
+            connectionID: 1
+        )
+        store.handleMessage(makeQuestionMessage(questionId: "que_1", sessionId: "ses_1"), connectionID: 1)
+        store.handleMessage(
+            IPCMessage(version: 1, id: "s2", timestamp: Date(), agent: "opencode",
+                       sessionId: "ses_2", type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "b"))),
+            connectionID: 1
+        )
+        store.handleMessage(makeQuestionMessage(questionId: "que_2", sessionId: "ses_2"), connectionID: 1)
+
+        store.handleMessage(
+            IPCMessage(version: 1, id: "e1", timestamp: Date(), agent: "opencode",
+                       sessionId: "ses_1", type: .sessionEnded, payload: .sessionEnded),
+            connectionID: 1
+        )
+        #expect(store.questions["que_1"]?.state == .cancelled)
+        #expect(store.questions["que_2"]?.state == .pending)
+        #expect(store.questionOrder == ["que_2"])
+    }
+
+    @Test func disconnectExpiresPendingQuestionsOfConnection() {
+        let store = SessionStore()
+        store.handleMessage(makeQuestionMessage(questionId: "que_1", sessionId: "ses_1", connectionID: 1), connectionID: 1)
+        store.handleMessage(makeQuestionMessage(questionId: "que_2", sessionId: "ses_1", connectionID: 2), connectionID: 2)
+
+        store.handleConnectionDisconnected(connectionID: 1)
+        #expect(store.questions["que_1"]?.state == .expired)
+        #expect(store.questions["que_2"]?.state == .pending)
+        #expect(store.questionOrder == ["que_2"])
+    }
+
+    @Test func statusIconReflectsPendingQuestion() {
+        let store = SessionStore()
+        #expect(store.statusIconName == "shield")
+        store.handleMessage(makeQuestionMessage(questionId: "que_1", sessionId: "ses_1"), connectionID: 1)
+        #expect(store.statusIconName == "exclamationmark.shield.fill")
+
+        store.handleMessage(
+            IPCMessage(version: 1, id: "r1", timestamp: Date(), agent: "agenthud",
+                       sessionId: "ses_1", type: .questionResolve,
+                       payload: .questionResolve(QuestionResolvePayload(questionId: "que_1", decision: .reject))),
+            connectionID: 1
+        )
+        #expect(store.statusIconName == "shield")
+    }
 }

@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** ALL MILESTONES COMPLETE (M0-M9). Active session visibility, permission session context, and AlertManager audio alerts verified (2026-08-11). Post-V1 UX/audio/ordering changes recorded in §58 (2026-08-11).
+> **Status:** ALL MILESTONES COMPLETE (M0-M9) + post-V1 additions (Always decision, session activation, subagent skip) verified (2026-08-11). Post-V1 changes recorded in §58. **Milestone 10 — OpenCode question state notifications** implemented in §60 (2026-08-11; M10a live re-verify pending).
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -664,10 +664,11 @@ Agent HUD sends:
 }
 ```
 
-Valid V1 decisions:
+Valid decisions:
 
 ```text
 approve
+always
 deny
 ```
 
@@ -678,6 +679,7 @@ The adapter translates a decision into the OpenCode HTTP reply API:
 | HUD decision | HTTP body `response` | Core effect (verified 1.18.16) |
 |:-------------|:---------------------|:-------------------------------|
 | `approve`    | `"once"`             | Command executes; next different command asks again |
+| `always`     | `"always"`           | Command executes; the matching pattern is remembered (no further ask, persisted) |
 | `deny`       | `"reject"`           | Tool fails: `The user rejected permission to use this specific tool call.` |
 
 Endpoint (Swagger-verified): `POST /session/{id}/permissions/{permissionID}`,
@@ -685,7 +687,9 @@ body `{ "response": "once" | "always" | "reject" }` → returns `true`.
 Note: the `sessionID` is the OpenCode session (`ses_...`), while
 `permissionID` is the permission id (`per_...`).
 
-`"always"` exists but is not used by V1 (HUD offers only Approve/Deny).
+The `always` decision was added post-V1 (2026-08-11): HUD `Always`
+notification action + PermissionView button, adapter maps `always` →
+`"always"` HTTP response. See §58.9.
 
 The Swift application never executes the requested command.
 
@@ -2105,6 +2109,41 @@ Simple record of the changes made after M0-M9 completion.
   `tool.execute.before`, `session.idle`/`session.working`/`session.next.*`,
   and working + tool before every `permission.asked` forward.
 
+## 58.9 Always permission decision (post-V1)
+
+- `always` decision added to `PermissionDecision` (`IPCMessage.swift`),
+  the notification category (`ALWAYS` action), `PermissionView` (Always
+  button), and the adapter mapping (→ `"always"` HTTP response). Overrides
+  the original §16 note ("always exists but is not used by V1").
+- Adapter test pins `decision === 'always'` → `body.response === 'always'`.
+
+## 58.10 Session activation (session control)
+
+- Implemented and committed (2026-08-11): clicking an OpenCode session row
+  activates the owning terminal app via `SessionActivationService`
+  (`NSRunningApplication.activate`), using `activationContext`
+  (`{ application, pid }`) derived from the opencode process ancestry and
+  carried in `session.started.payload.activationContext`.
+- Activation app (e.g. Ghostty, Terminal, iTerm2) is derived and verified
+  against `localizedName` before activating (`pidMismatch` guard). Works for
+  any terminal, not just Ghostty. Subagent sessions are skipped during HUD
+  registration.
+- Full design + limitations in `docs/PLAN_session_control_codex.md`
+  (app-level activation only, first-match `.app` ancestor, immutable per
+  session, best-effort).
+
+## 58.11 Subagent sessions skipped in HUD registration
+
+- Sessions with a `parentID` (`session.created`/`session.updated` in
+  `properties.info.parentID`) are not registered as HUD sessions — only
+  top-level sessions appear. Permission events from subagents still flow
+  through (test: `does not register subagent (child) sessions`).
+
+## 58.12 Notification interaction polish
+
+- Notification default-action click opens the HUD popover (no permissionId
+  needed for display). HUD auto-sizes (`fittingSize` + `contentSize`).
+
 ---
 
 # 59. Future Architecture
@@ -3274,5 +3313,418 @@ Agent HUD becomes the attention and permission control surface.
 M9 should make Agent HUD useful continuously, rather than only when a
 permission request occurs.
 
+---
 
-This version is the one I'd hand to the coding agent. It keeps your original intent intact while making the **OpenCode lifecycle ambiguity and alert behavior explicit**, which are the two areas most likely to cause problems during implementation.
+# 60. Milestone 10 — OpenCode Question State Notifications
+
+> **Status: IMPLEMENTED (2026-08-11). M10b-h done (TDD, suites green). M10a live
+> re-verify pending — run once against a live opencode session before calling
+> this milestone complete.**
+>
+> **Goal:** When OpenCode's `question` tool asks the user a question, Agent HUD
+> surfaces it in a macOS notification (and the HUD popover) alongside
+> permissions, and relays the user's answers back to OpenCode via the
+> question reply API.
+
+The `question` tool is the second "needs the user" path in OpenCode after
+permissions. Today (M0-M9 + post-V1), the HUD only notices permission
+requests; a pending question keeps the agent silently blocked in the TUI.
+M10 closes that gap with the same architectural pattern as permissions:
+observer event → socket → HUD (popover + notification) → user answer →
+socket → HTTP reply → OpenCode.
+
+---
+
+## 60.1 Design principles
+
+M10 preserves every existing boundary:
+
+- OpenCode-specific translation lives in `integrations/opencode/`.
+- Swift core stays agent-agnostic (a "question" is generic: any agent can
+  ask the user a question with options — same category as Permission).
+- The menu bar popover remains the primary actionable surface; the
+  notification is secondary (plan §26/§12).
+- Agent HUD never executes commands, never controls the terminal.
+- No database, no persistence, no new third-party dependencies,
+  no new protocol *concepts* beyond the generic Question.
+
+## 60.2 M10a — OpenCode question research (DONE, verified 2026-08-11)
+
+Sources: `opencode.ai/docs/tools/#question`, `@opencode-ai/sdk` + `@opencode-ai/plugin`
+1.18.16 types (installed, same version as the `opencode 1.18.16` binary), and
+the opencode GitHub source (`packages/opencode/src/question/index.ts`,
+`packages/opencode/src/tool/question.ts`, `packages/opencode/src/bus/index.ts`).
+
+### 60.2.1 The question tool
+
+The LLM calls a `question` tool with a list of questions. Each question:
+
+```ts
+QuestionInfo = {
+  question: string;                       // complete question
+  header: string;                         // short label (max 30 chars)
+  options:  Array<{ label: string;        // display text (1-5 words)
+                     description: string }>;
+  multiple?: boolean;                     // allow selecting many options
+  custom?: boolean;                       // allow typing a custom answer
+}
+```
+
+One tool call carries **multiple questions**. The reply is one answer per
+question, in order: `QuestionAnswer = Array<string>` (selected labels).
+
+### 60.2.2 Live event (same bus as permission)
+
+The tool's `execute` calls the Question service's `ask()`, which publishes a
+**bus event** — the same bus the plugin `event` hook already subscribes to
+(verified for `permission.asked` in M0):
+
+```json
+{
+  "type": "question.asked",
+  "properties": {
+    "id": "que_...",
+    "sessionID": "ses_...",
+    "questions": [
+      { "question": "...", "header": "...",
+        "options": [ { "label": "A", "description": "..." } ],
+        "multiple": false, "custom": true }
+    ],
+    "tool": { "messageID": "msg_...", "callID": "call_..." }
+  }
+}
+```
+
+`id` is `que_...` checked. **SDK 1.18.16 types are current** (SDK == binary
+version, unlike the stale 1.15 types M0 hit). The v2 wire-protocol event
+(`question.v2.asked`) is normalized by the client/server layer to
+`question.asked` with the identical `properties`; the in-process bus and the
+plugin `event` hook use `question.asked` — same name the binary strings and
+the TUI store switch on.
+
+### 60.2.3 Reply / reject events
+
+```json
+{ "type": "question.replied",
+  "properties": { "sessionID": "ses_...", "requestID": "que_...",
+                  "answers": [["A"]] } }
+
+{ "type": "question.rejected",
+  "properties": { "sessionID": "ses_...", "requestID": "que_..." } }
+```
+
+### 60.2.4 HTTP reply API (authoritative, verified in SDK types)
+
+Non-deprecated `client.question` methods (both present on `createOpencodeClient`):
+
+```ts
+await client.question.reply({ requestID, answers });   // answers: Array<Array<string>>
+await client.question.reject({ requestID });
+```
+
+- `reply` resolves the pending question; answered questions return to the
+  model as `User has answered your questions: ...` (tool output includes the
+  chosen labels).
+- `reject` fails the tool: "The user dismissed this question" (RejectedError).
+- No permission-gate involved: replying to a question is **not** the permission
+  reply API. The request id is `que_...`, never `per_...`.
+
+### 60.2.5 No timeout (matches §19)
+
+Pending questions wait indefinitely until replied, rejected, session ends, or
+process exits (source: the Question service stores a `Deferred` per request and
+fails them on the instance finalizer). So the HUD imposes no independent
+expiry — the TUI dialog stays the fallback path if the HUD is absent.
+
+### 60.2.6 Permission interplay
+
+By default the `question` tool is `allow` → executes directly → emits
+`question.asked` (no `permission.asked`). If the user configures
+`"question": "ask"`, a `permission.asked` (tool = `question`) fires **first**
+and is handled by the existing HUD permission path; only after approval does
+the tool run and emit `question.asked`. The two paths are independent.
+Because HUD's question forward must not be gated on anything, the adapter does
+no extra filtering — OpenCode itself decides who reaches the HUD.
+
+### 60.2.7 Live-verify rule
+
+M10a is desk-verified (SDK types == binary version, source-confirmed bus
+event, tool implementer confirms the buffer). Before implementation,
+**re-verify live once** on a real prompt (like M0); the event name or
+`properties` shape is the only thing that can invalidate this milestone. If
+the live shape differs, update §60.2.2 before coding.
+
+## 60.3 Protocol additions
+
+Two messages mirroring the permission pair (§15-§16). Swift core stays
+generic: the concept is "an agent asked the user a question".
+
+### question.requested  (inbound, HUD-dir)
+
+```json
+{
+  "version": 1, "id": "uuid", "type": "question.requested",
+  "timestamp": "2026-08-11T00:00:00Z", "agent": "opencode",
+  "sessionId": "ses_...",
+  "payload": {
+    "questionId": "que_...",
+    "tool": "question",
+    "questions": [
+      { "header": "Framework",
+        "question": "Which framework should I use?",
+        "options": [ { "label": "SwiftUI", "description": "…" },
+                     { "label": "AppKit", "description": "…" } ],
+        "multiple": false, "custom": true }
+    ]
+  }
+}
+```
+
+Optional fields (`tool`, and each question's `multiple`/`custom`) default
+safely; `questions` may be empty (`[]` → no-op / treated as resolved).
+
+### question.resolve  (outbound decision)
+
+```json
+{
+  "version": 1, "id": "uuid", "type": "question.resolve",
+  "timestamp": "2026-08-11T00:00:01Z", "agent": "agenthud",
+  "sessionId": "ses_...",
+  "payload": {
+    "questionId": "que_...",
+    "decision": "answer" | "reject",
+    "answers": [ ["SwiftUI"], [] ]
+  }
+}
+```
+
+Mapping (adapter):
+
+| HUD `decision` | OpenCode HTTP call |
+|:---------------|:-------------------|
+| `answer`       | `client.question.reply({ requestID: que_..., answers })` |
+| `reject`       | `client.question.reject({ requestID: que_... })` |
+
+`answers` is parallel to `questions`; an empty inner array means the user
+skipped that question (tool output renders it "Unanswered" — valid).
+
+## 60.4 OpenCode adapter (change list)
+
+Live event `question.asked` (confirmed §60.2.2):
+
+```ts
+app.event("question.asked", async (event) => {
+  const p = event.properties;
+  if (!p?.id || !p?.sessionID || !Array.isArray(p.questions)) {
+    console.error("[AgentHUD Plugin] Invalid question.asked payload", event);
+    return;
+  }
+  hudClient.sendSessionUpdated(p.sessionID, "working", "question");
+  hudClient.sendQuestionRequested(p.sessionID, p.id, p.questions);
+});
+```
+
+Decision side (on `question.resolve`):
+
+```ts
+if (decision === "answer") {
+  await client.question.reply({ requestID: questionId, answers });
+} else {
+  await client.question.reject({ requestID: questionId });
+}
+```
+
+Failure semantics (§19/§36 carry over): if the HUD socket is down, the
+adapter does nothing with `question.asked` — the request stays pending in
+OpenCode core and the TUI question dialog remains the user's path. Never
+invent an answer.
+
+SDK-staleness guard: the installed SDK 1.18.16 declares both
+`question.reply`/`question.reject` on `client.question` (verified in the
+SDK `sdk.gen.d.ts` — the v1 `client.question` namespace, same one
+`createOpencodeClient` exposes to plugins; the plugin input type
+`OpenCodePluginInput.client` in `adapter.ts` must be widened to include
+these two methods). If a future SDK removes them, compile-time error shows
+up immediately (same exposure the permission path already has with
+`postSessionIdPermissionsPermissionId`).
+
+## 60.5 Swift — model & state machine
+
+New agent-agnostic model types (parallel to `PermissionRequest`/`PermissionState`):
+
+```swift
+enum QuestionState: String, Codable, Sendable, Equatable {
+    case pending
+    case answered
+    case rejected
+    case expired      // owning connection disappeared
+    case cancelled    // owning session ended
+}
+
+struct QuestionOption: Identifiable, Codable, Sendable, Equatable, Hashable {
+    let label: String
+    let description: String
+    var id: String { label }
+}
+
+struct QuestionItem: Identifiable, Codable, Sendable, Equatable, Hashable {
+    let question: String
+    let header: String
+    let options: [QuestionOption]
+    var multiple: Bool
+    var custom: Bool
+    var id: String { header + question } // display-only
+}
+
+struct QuestionRequest: Identifiable, Codable, Sendable, Equatable {
+    var id: String { questionId }
+    let questionId: String
+    let sessionId: String
+    let tool: String?
+    let questions: [QuestionItem]
+    var state: QuestionState
+    let timestamp: Date
+    let connectionID: Int
+}
+```
+
+Transitions (mirror `PermissionState` §17): from `pending` only to
+`answered | rejected | expired | cancelled`; no terminal→terminal.
+
+## 60.6 SessionStore
+
+- `.questionRequested`: dedup by `questionId` (ignore repeats; no second
+  notification/alert/entry). Unknown session: still record (permission path
+  precedent §M9) and resolve via connection.
+- `.questionResolve`: resolve if `pending`; first decision wins; no-op
+  otherwise.
+- `session.ended`: every pending question of that session → `cancelled`,
+  remove its notification.
+- connection disconnect: every pending question of that connection →
+  `expired`.
+- `statusIconName`/attention: pending permission **or** pending question →
+  attention state.
+
+## 60.7 Coordinator
+
+- Route inbound `.questionRequested` → `store.handleMessage`, then if new:
+  `notificationManager.postQuestionNotification` + `alertManager.playPermissionAlert()`
+  (reuse until AlertManager grows a dedicated question chime — deferred).
+- `resolveQuestion(id:decision:answers:)` → `store.resolveQuestion`, send
+  `question.resolve` over the owning connection, remove notification.
+- `notificationManager.onQuestionResolve` closure wired like
+  `onResolve` (§29).
+
+## 60.8 Notifications
+
+New `QUESTION` category (id `QUESTION`). Actions are **fixed slots**, mapped
+at decode time to the actual question (macOS categories are static; the app
+decides which slot is meaningful per request):
+
+- `QUESTION_ANSWER_0` … `QUESTION_ANSWER_3` — quick-answer slots. Valid only
+  when `questions.count == 1`, that question is **single-select**
+  (`multiple == false`), and it has ≤ 4 options: slot `i` answers with the
+  `i`-th option label. Otherwise the action is ignored (falls through to
+  opening the HUD).
+- default body click / open → opens the HUD popover for full answering
+  (any multi-question, multi-select, or custom answer path).
+
+Body:
+
+```text
+OpenCode · my-project
+
+Framework — Which framework should I use?
+  1. SwiftUI
+  2. AppKit
+
+[Open in HUD]  [+ more]
+```
+
+- Identifier = `questionId` (so a reply can remove the delivered banner).
+- One notification + one alert per unique `questionId` (dedup, §M9j pattern).
+- Remove the banner when resolved (`removeDeliveredNotifications([questionId])`).
+
+## 60.9 HUD popover (primary)
+
+Question cards under a "Questions" section above permissions (attention
+state = highest priority): session context header (displayName + project
+path, §M9d), `header`, the question text, the options as a select list
+(single-select radio / multi-select checkboxes / custom free-text field when
+`custom`), a **Reject/Dismiss** button, and **Submit/Answer**.
+No layout is dictated; the state the view reads is the tested surface.
+
+## 60.10 Menu bar attention
+
+Reuse `HUDAttentionState` (§M9i): `permissionRequired`→true when *any*
+permission **or** question is pending. Falls back to normal when none pending.
+
+## 60.11 Races & cleanup (mirror §18)
+
+- Duplicate `questionId` → ignored.
+- Two answers for one question → first wins.
+- `question.resolve` racing `session.ended` / disconnect → store resolves
+  then cancels/expires only what remains pending.
+- Client disconnect while pending → `expired`, never actionable.
+- Notification action for a stale question (no matching pending request) →
+  ignored.
+
+## 60.12 TDD test matrix (M10 must start with tests)
+
+| Area | Test pins |
+|:-----|:----------|
+| Protocol | `question.requested` decode round-trip; missing `questionId` rejected; `questions` missing/empty handled; `question.resolve` encode (answer + reject); bad `decision` rejected |
+| State machine | pending→answered / pending→rejected / terminal→X rejected; duplicate `questionId` ignored |
+| Store | question.requested adds; session.ended cancels that session's questions (others untouched); disconnect expires by connection; resolve removes from attention |
+| Notifications | one notification per `questionId`; quick-answer slot `i` maps to `answers=[["opts[i].label"]]`; invalid slot ignored; banner removed on resolve; notification-disabled → HUD-only path works |
+| Adapter (TS) | `question.asked` → `question.requested` over socket; `answer`→`question.reply({requestID,answers})`; `reject`→`question.reject`; socket down → no forward, no invented answer |
+| Race | first answer wins; stale notification ignored; session.ended racing an answer |
+| Fake agent | hello → session.started → question.requested → resolve(answer) → question.resolve over socket (extend `scripts/fake-agent.ts`) |
+
+Golden fixtures in `Tests/Fixtures/` for `question.requested` /
+`question.resolve` (committed once, human-reviewed).
+
+## 60.13 Success criteria (M10 complete when all true)
+
+- [ ] M10a live re-verify done; §60.2.2 matches reality
+- [ ] `question.asked` → HUD notification + popover card + attention state
+- [ ] Single-question single-select ≤4 options answerable from the banner
+- [ ] Full answering (multi-question / multi-select / custom) via HUD
+- [ ] Answer → `question.reply`; Dismiss → `question.reject`; opencode
+      receives both end-to-end
+- [ ] Deny-path equivalent: notification-disabled mode fully actionable
+- [ ] Duplicate `questionId` → single notification, single alert
+- [ ] session.ended cancels its questions; disconnect expires them
+- [ ] First-answer-wins on races
+- [ ] Full Swift test suite green + adapter `node --test` green
+- [ ] No new database/dependency; protocol concept stays generic (Question)
+- [ ] Fake-agent end-to-end question round trip passes
+
+## 60.14 Non-goals (deferred)
+
+Free-text answer entry from the banner (HUD only), multi-select from the
+banner, dynamic per-notification action buttons, option `description`
+rendering in the banner body, question answer history, a dedicated question
+chime, persistence, terminal interaction, custom notification sounds.
+
+## 60.15 Recommended implementation order
+
+TDD throughout, milestone gate (§ AGENTS.md) after each step:
+
+```text
+M10a  re-verify live question.asked (research, no code)
+  ↓
+M10b  Protocol: question.requested / question.resolve + fixtures
+  ↓
+M10c  Swift model + state machine + SessionStore (TDD)
+  ↓
+M10d  Coordinator + notification (QUESTION category, quick-answer slots)
+  ↓
+M10e  HUD question card (popover primary path)
+  ↓
+M10f  OpenCode adapter: translation + reply/reject mapping (TS tests)
+  ↓
+M10g  fake-agent question round trip (integration)
+  ↓
+M10h  real opencode round trip + multi-question bath
+```

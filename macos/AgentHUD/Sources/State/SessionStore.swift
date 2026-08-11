@@ -6,13 +6,16 @@ import Observation
 final class SessionStore {
     var sessions: [String: AgentSession] = [:]
     var permissions: [String: PermissionRequest] = [:]
+    var questions: [String: QuestionRequest] = [:]
     private(set) var sessionOrder: [String] = []
     private(set) var permissionOrder: [String] = []
+    private(set) var questionOrder: [String] = []
 
     init() {}
 
     var statusIconName: String {
-        if permissions.values.contains(where: { $0.state == .pending }) {
+        if permissions.values.contains(where: { $0.state == .pending })
+            || questions.values.contains(where: { $0.state == .pending }) {
             return "exclamationmark.shield.fill"
         } else if !sessions.isEmpty {
             return "shield.fill"
@@ -60,6 +63,12 @@ final class SessionStore {
                     permissionOrder.removeAll { $0 == key }
                 }
             }
+            for (key, question) in questions {
+                if question.sessionId == sessionId && question.state == .pending {
+                    questions[key]?.state = .cancelled
+                    questionOrder.removeAll { $0 == key }
+                }
+            }
 
         case .permissionRequested(let payload):
             if permissions[payload.permissionId] != nil {
@@ -81,6 +90,25 @@ final class SessionStore {
 
         case .permissionResolve(let payload):
             _ = resolvePermission(id: payload.permissionId, decision: payload.decision)
+
+        case .questionRequested(let payload):
+            if payload.questions.isEmpty || questions[payload.questionId] != nil {
+                return
+            }
+            questionOrder.append(payload.questionId)
+            let request = QuestionRequest(
+                questionId: payload.questionId,
+                sessionId: message.sessionId ?? "",
+                tool: payload.tool,
+                questions: payload.questions,
+                state: .pending,
+                timestamp: message.timestamp,
+                connectionID: connectionID
+            )
+            questions[payload.questionId] = request
+
+        case .questionResolve(let payload):
+            _ = resolveQuestion(id: payload.questionId, decision: payload.decision, answers: payload.answers)
 
         case .hello, .helloAck, .ack:
             break
@@ -108,7 +136,26 @@ final class SessionStore {
                 permissionOrder.removeAll { $0 == key }
             }
         }
+        for (key, question) in questions {
+            if question.connectionID == connectionID && question.state == .pending {
+                questions[key]?.state = .expired
+                questionOrder.removeAll { $0 == key }
+            }
+        }
         sessions = sessions.filter { $0.value.connectionID != connectionID }
         sessionOrder = sessionOrder.filter { sessions[$0] != nil }
+    }
+
+    func resolveQuestion(id: String, decision: QuestionDecision, answers: [[String]] = []) -> QuestionRequest? {
+        guard var request = questions[id], request.state == .pending else { return nil }
+        switch decision {
+        case .answer:
+            request.state = .answered
+        case .reject:
+            request.state = .rejected
+        }
+        questions[id] = request
+        questionOrder.removeAll { $0 == id }
+        return request
     }
 }

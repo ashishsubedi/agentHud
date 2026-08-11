@@ -537,4 +537,216 @@ describe('OpenCode Adapter', () => {
       }, 50);
     });
   });
+
+  it('translates question.asked to question.requested and answers via client.question.reply', (t, done) => {
+    let receivedQuestionRequested = false;
+    let replyCalled: any = null;
+    let mockSocket: net.Socket | null = null;
+    const questions = [
+      { question: 'Which framework?', header: 'Framework',
+        options: [{ label: 'SwiftUI', description: 'native' }, { label: 'AppKit' }],
+        multiple: false, custom: true }
+    ];
+
+    server = net.createServer((socket) => {
+      mockSocket = socket;
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'question.requested') {
+            receivedQuestionRequested = true;
+            assert.strictEqual(msg.sessionId, 'ses_q1');
+            assert.strictEqual(msg.payload.questionId, 'que_789');
+            assert.deepStrictEqual(msg.payload.questions, questions);
+            socket.write(JSON.stringify({
+              version: 1, id: 'res-1', type: 'question.resolve',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              sessionId: 'ses_q1',
+              payload: { questionId: 'que_789', decision: 'answer', answers: [['SwiftUI']] }
+            }) + '\n');
+          }
+        }
+      });
+    });
+
+    let adapter: ReturnType<typeof createAgentHUDAdapter>;
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true,
+        question: {
+          reply: async (params: any) => {
+            replyCalled = params;
+            assert.strictEqual(receivedQuestionRequested, true);
+            assert.strictEqual(params.requestID, 'que_789');
+            assert.deepStrictEqual(params.answers, [['SwiftUI']]);
+            adapter.shutdown();
+            done();
+          },
+          reject: async () => {
+            assert.fail('reject should not be called');
+          }
+        }
+      }
+    };
+
+    server.listen(socketPath, () => {
+      adapter = createAgentHUDAdapter(mockInput, socketPath);
+      setTimeout(() => {
+        assert.ok(adapter.hooks.event);
+        adapter.hooks.event({
+          event: {
+            type: 'question.asked',
+            properties: { id: 'que_789', sessionID: 'ses_q1', questions, tool: { messageID: 'msg_1', callID: 'call_1' } }
+          }
+        });
+      }, 50);
+    });
+  });
+
+  it('maps a question reject decision to client.question.reject', (t, done) => {
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'question.requested') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'res-1', type: 'question.resolve',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              sessionId: msg.sessionId,
+              payload: { questionId: msg.payload.questionId, decision: 'reject', answers: [] }
+            }) + '\n');
+          }
+        }
+      });
+    });
+
+    let adapter: ReturnType<typeof createAgentHUDAdapter>;
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true,
+        question: {
+          reply: async () => {
+            assert.fail('reply should not be called');
+          },
+          reject: async (params: any) => {
+            assert.strictEqual(params.requestID, 'que_999');
+            adapter.shutdown();
+            done();
+          }
+        }
+      }
+    };
+
+    server.listen(socketPath, () => {
+      adapter = createAgentHUDAdapter(mockInput, socketPath);
+      setTimeout(() => {
+        adapter.hooks.event({
+          event: {
+            type: 'question.asked',
+            properties: { id: 'que_999', sessionID: 'ses_q2',
+              questions: [{ question: 'Continue?', header: 'Proceed' }] }
+          }
+        });
+      }, 50);
+    });
+  });
+
+  it('ignores malformed question.asked payloads (no forward)', (t, done) => {
+    let questionRequestedCount = 0;
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'question.requested') {
+            questionRequestedCount += 1;
+          }
+        }
+      });
+    });
+
+    let adapter: ReturnType<typeof createAgentHUDAdapter>;
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true
+      }
+    };
+
+    server.listen(socketPath, () => {
+      adapter = createAgentHUDAdapter(mockInput, socketPath);
+      setTimeout(async () => {
+        await adapter.hooks.event({ event: { type: 'question.asked', properties: { sessionID: 'ses_x' } } });
+        await adapter.hooks.event({ event: { type: 'question.asked', properties: { id: 'que_x' } } });
+        await adapter.hooks.event({ event: { type: 'question.asked', properties: {} } });
+        setTimeout(() => {
+          assert.strictEqual(questionRequestedCount, 0);
+          adapter.shutdown();
+          done();
+        }, 50);
+      }, 50);
+    });
+  });
+
+  it('does not invent an answer when there is no HUD socket connection', (t, done) => {
+    let replyCalled = false;
+    let rejectCalled = false;
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true,
+        question: {
+          reply: async () => { replyCalled = true; },
+          reject: async () => { rejectCalled = true; }
+        }
+      }
+    };
+
+    const adapter = createAgentHUDAdapter(mockInput, path.join(tmpDir, 'no-such-server.sock'));
+    setTimeout(async () => {
+      await adapter.hooks.event({
+        event: {
+          type: 'question.asked',
+          properties: { id: 'que_123', sessionID: 'ses_x',
+            questions: [{ question: 'Go?', header: 'Next' }] }
+        }
+      });
+      setTimeout(() => {
+        assert.strictEqual(replyCalled, false, 'must not invent an answer while disconnected');
+        assert.strictEqual(rejectCalled, false);
+        adapter.shutdown();
+        done();
+      }, 100);
+    }, 100);
+  });
 });

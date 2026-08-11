@@ -129,4 +129,61 @@ struct HUDViewTests {
         store.handleMessage(resolveMessage, connectionID: 100)
         #expect(store.permissions["per1"]?.state == .approved)
     }
+
+    // MARK: - Question popover path (M10, §60.9)
+
+    @Test func hudViewShowsPendingQuestionsAboveSessions() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "q1", timestamp: Date(), agent: "opencode",
+                       sessionId: "ses1", type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "proj"))),
+            connectionID: 1
+        )
+        store.handleMessage(
+            IPCMessage(version: 1, id: "q2", timestamp: Date(), agent: "opencode",
+                       sessionId: "ses1", type: .questionRequested,
+                       payload: .questionRequested(QuestionRequestedPayload(
+                           questionId: "que1", tool: "question",
+                           questions: [QuestionItem(question: "Pick?", header: "Choice",
+                                                    options: [QuestionOption(label: "A"), QuestionOption(label: "B")])]))),
+            connectionID: 1
+        )
+
+        let view = HUDView(store: store)
+        #expect(view.pendingQuestions.count == 1)
+        #expect(view.pendingQuestions.first?.questionId == "que1")
+    }
+
+    @Test func hudViewHasNoPendingQuestionsWhenNone() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "q1", timestamp: Date(), agent: "opencode",
+                       sessionId: "ses1", type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "proj"))),
+            connectionID: 1
+        )
+        let view = HUDView(store: store)
+        #expect(view.pendingQuestions.isEmpty)
+    }
+
+    @Test func hudViewQuestionResolveRunsStoreWhenNoClosure() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "q2", timestamp: Date(), agent: "opencode",
+                       sessionId: "ses1", type: .questionRequested,
+                       payload: .questionRequested(QuestionRequestedPayload(
+                           questionId: "que1", questions: [QuestionItem(question: "Pick?", header: "Choice")]))),
+            connectionID: 1
+        )
+        store.handleMessage(
+            IPCMessage(version: 1, id: "qr", timestamp: Date(), agent: "agenthud",
+                       sessionId: "ses1", type: .questionResolve,
+                       payload: .questionResolve(QuestionResolvePayload(questionId: "que1", decision: .answer, answers: [["A"]]))),
+            connectionID: 1
+        )
+        #expect(store.questions["que1"]?.state == .answered)
+        let view = HUDView(store: store)
+        #expect(view.pendingQuestions.isEmpty)
+    }
 }

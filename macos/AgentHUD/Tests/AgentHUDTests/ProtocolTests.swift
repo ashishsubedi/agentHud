@@ -40,6 +40,19 @@ struct ProtocolTests {
                 permissionId: "per_1", tool: "bash", description: nil, command: "ls", workingDirectory: "/tmp"))
         case .permissionResolve:
             payload = .permissionResolve(PermissionResolvePayload(permissionId: "per_1", decision: .approve))
+        case .questionRequested:
+            payload = .questionRequested(QuestionRequestedPayload(
+                questionId: "que_1",
+                tool: "question",
+                questions: [
+                    QuestionItem(question: "Which framework?", header: "Framework",
+                                 options: [QuestionOption(label: "SwiftUI", description: "native"),
+                                           QuestionOption(label: "AppKit", description: "native")],
+                                 multiple: false, custom: true)
+                ]))
+        case .questionResolve:
+            payload = .questionResolve(QuestionResolvePayload(
+                questionId: "que_1", decision: .answer, answers: [["SwiftUI"]]))
         case .ack:
             payload = .ack(AckPayload(messageId: "msg-1", success: true, error: nil))
         }
@@ -138,6 +151,81 @@ struct ProtocolTests {
         #expect(payload.permissionId == "per_123456")
         #expect(payload.command == "rm -rf node_modules")
         #expect(message.sessionId == "ses_abc123")
+    }
+
+    @Test func fixtureDecodesQuestionTypes() throws {
+        let cases: [(String, IPCMessageType)] = [
+            ("question.requested", .questionRequested),
+            ("question.resolve", .questionResolve),
+        ]
+        for (name, type) in cases {
+            let message = try IPCMessage.decode(try Self.fixture(name))
+            #expect(message.type == type)
+            #expect(message.sessionId == "ses_abc123")
+        }
+    }
+
+    @Test func fixtureQuestionRequestedPayloadFields() throws {
+        let message = try IPCMessage.decode(try Self.fixture("question.requested"))
+        guard case .questionRequested(let payload) = message.payload else {
+            Issue.record("expected question.requested payload"); return
+        }
+        #expect(payload.questionId == "que_654321")
+        #expect(payload.tool == "question")
+        #expect(payload.questions.count == 1)
+        let item = payload.questions[0]
+        #expect(item.header == "Framework")
+        #expect(item.question == "Which framework should I use?")
+        #expect(item.options.map(\.label) == ["SwiftUI", "AppKit"])
+        #expect(item.options[0].description == "Native declarative macOS UI")
+        #expect(item.multiple == false)
+        #expect(item.custom == true)
+    }
+
+    @Test func fixtureQuestionResolvePayloadFields() throws {
+        let message = try IPCMessage.decode(try Self.fixture("question.resolve"))
+        guard case .questionResolve(let payload) = message.payload else {
+            Issue.record("expected question.resolve payload"); return
+        }
+        #expect(payload.questionId == "que_654321")
+        #expect(payload.decision == .answer)
+        #expect(payload.answers == [["SwiftUI"]])
+    }
+
+    @Test func questionItemMissingOptionalFieldsDefault() throws {
+        let json = #"{"question":"Go?","header":"Next","options":[]}"#
+        let item = try JSONDecoder().decode(QuestionItem.self, from: Data(json.utf8))
+        #expect(item.question == "Go?")
+        #expect(item.multiple == false)
+        #expect(item.custom == false)
+        #expect(item.options.isEmpty)
+    }
+
+    @Test func questionRequestedMissingQuestionIdRejected() throws {
+        let data = try Self.mutatedJSON(
+            Self.fixture("question.requested"),
+            set: "payload",
+            to: ["tool": "question", "questions": [["question": "Go?", "header": "Next", "options": []]]])
+        #expect(throws: IPCMessageError.missingField("questionId")) {
+            _ = try IPCMessage.decode(data)
+        }
+    }
+
+    @Test func invalidQuestionDecisionRejected() throws {
+        let data = try Self.mutatedJSON(
+            Self.fixture("question.resolve"),
+            set: "payload",
+            to: ["questionId": "que_1", "decision": "maybe", "answers": []])
+        #expect(throws: IPCMessageError.invalidPayload("decision")) {
+            _ = try IPCMessage.decode(data)
+        }
+    }
+
+    @Test func questionResolveWithoutSessionIdRejected() throws {
+        let data = try Self.mutatedJSON(Self.fixture("question.resolve"), remove: "sessionId")
+        #expect(throws: IPCMessageError.missingField("sessionId")) {
+            _ = try IPCMessage.decode(data)
+        }
     }
 
     @Test func unknownTypeRejected() throws {

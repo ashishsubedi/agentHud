@@ -71,6 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hosting = NSHostingController(
             rootView: HUDView(store: self.coordinator!.store) { id, decision in
                 self.coordinator?.resolvePermission(id: id, decision: decision)
+            } onResolveQuestion: { id, decision, answers in
+                self.coordinator?.resolveQuestion(id: id, decision: decision, answers: answers)
             } onActivateSession: { [weak self] id in
                 self?.coordinator?.activateSession(id: id)
             } onHeightChange: { [weak self] height in
@@ -135,6 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hosting = NSHostingController(
             rootView: HUDView(store: self.coordinator!.store) { id, decision in
                 self.coordinator?.resolvePermission(id: id, decision: decision)
+            } onResolveQuestion: { id, decision, answers in
+                self.coordinator?.resolveQuestion(id: id, decision: decision, answers: answers)
             } onActivateSession: { [weak self] id in
                 self?.coordinator?.activateSession(id: id)
             }

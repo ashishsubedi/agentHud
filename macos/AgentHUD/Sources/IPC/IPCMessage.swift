@@ -8,13 +8,16 @@ enum IPCMessageType: String, Codable, CaseIterable, Sendable {
     case sessionEnded = "session.ended"
     case permissionRequested = "permission.requested"
     case permissionResolve = "permission.resolve"
+    case questionRequested = "question.requested"
+    case questionResolve = "question.resolve"
     case ack
 
-    /// Message types that must carry a sessionId (plan §14-16).
+    /// Message types that must carry a sessionId (plan §14-16, §60.3).
     var requiresSessionId: Bool {
         switch self {
         case .sessionStarted, .sessionUpdated, .sessionEnded,
-             .permissionRequested, .permissionResolve: true
+             .permissionRequested, .permissionResolve,
+             .questionRequested, .questionResolve: true
         case .hello, .helloAck, .ack: false
         }
     }
@@ -69,6 +72,18 @@ struct PermissionResolvePayload: Codable, Equatable, Sendable {
     var decision: PermissionDecision
 }
 
+struct QuestionRequestedPayload: Codable, Equatable, Sendable {
+    var questionId: String
+    var tool: String?
+    var questions: [QuestionItem]
+}
+
+struct QuestionResolvePayload: Codable, Equatable, Sendable {
+    var questionId: String
+    var decision: QuestionDecision
+    var answers: [[String]] = []
+}
+
 enum IPCMessageError: Swift.Error, Equatable, Sendable {
     case unknownType(String)
     case unsupportedVersion(Int)
@@ -86,6 +101,8 @@ struct IPCMessage: Codable, Equatable, Sendable {
         case sessionEnded(SessionEndedPayload)
         case permissionRequested(PermissionRequestedPayload)
         case permissionResolve(PermissionResolvePayload)
+        case questionRequested(QuestionRequestedPayload)
+        case questionResolve(QuestionResolvePayload)
         case ack(AckPayload)
 
         static var sessionEnded: Payload {
@@ -133,6 +150,8 @@ struct IPCMessage: Codable, Equatable, Sendable {
         case .sessionEnded(let p): try container.encode(p, forKey: .payload)
         case .permissionRequested(let p): try container.encode(p, forKey: .payload)
         case .permissionResolve(let p): try container.encode(p, forKey: .payload)
+        case .questionRequested(let p): try container.encode(p, forKey: .payload)
+        case .questionResolve(let p): try container.encode(p, forKey: .payload)
         case .ack(let p): try container.encode(p, forKey: .payload)
         }
     }
@@ -200,11 +219,19 @@ struct IPCMessage: Codable, Equatable, Sendable {
                     throw IPCMessageError.invalidPayload("decision")
                 }
                 payload = .permissionResolve(p)
+            case .questionRequested:
+                payload = .questionRequested(try container.decode(QuestionRequestedPayload.self, forKey: .payload))
+            case .questionResolve:
+                let p = try container.decode(QuestionResolvePayload.self, forKey: .payload)
+                guard p.decision == .answer || p.decision == .reject else {
+                    throw IPCMessageError.invalidPayload("decision")
+                }
+                payload = .questionResolve(p)
             case .ack:
                 payload = .ack(try container.decode(AckPayload.self, forKey: .payload))
             }
-        } catch let DecodingError.keyNotFound(_, context) {
-            throw IPCMessageError.missingField(context.codingPath.last?.stringValue ?? "payload")
+        } catch let DecodingError.keyNotFound(key, _) {
+            throw IPCMessageError.missingField(key.stringValue)
         } catch let DecodingError.dataCorrupted(context) {
             throw IPCMessageError.invalidPayload(context.codingPath.last?.stringValue ?? "payload")
         } catch let error as IPCMessageError {

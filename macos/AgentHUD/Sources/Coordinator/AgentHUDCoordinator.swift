@@ -42,6 +42,12 @@ final class AgentHUDCoordinator {
                     } else {
                         isNewPermission = false
                     }
+                    let isNewQuestion: Bool
+                    if case .questionRequested(let payload) = message.payload {
+                        isNewQuestion = store.questions[payload.questionId] == nil
+                    } else {
+                        isNewQuestion = false
+                    }
 
                     store.handleMessage(message, connectionID: id)
 
@@ -64,6 +70,22 @@ final class AgentHUDCoordinator {
                             notificationManager.postNotification(for: request, session: session)
                         }
                     }
+
+                    if case .questionRequested(let payload) = message.payload, isNewQuestion {
+                        if let request = store.questions[payload.questionId] {
+                            let session = store.sessions[request.sessionId] ?? AgentSession(
+                                sessionId: request.sessionId,
+                                agent: message.agent,
+                                displayName: request.sessionId,
+                                projectPath: "",
+                                status: .working,
+                                currentTool: "question",
+                                connectionID: id,
+                                lastUpdated: Date()
+                            )
+                            notificationManager.postQuestionNotification(for: request, session: session)
+                        }
+                    }
                 }
             },
             onConnectionChange: { [store] event in
@@ -78,6 +100,11 @@ final class AgentHUDCoordinator {
         self.notificationManager.onResolve = { [weak self] permissionId, decision in
             Task { @MainActor [weak self] in
                 self?.resolvePermission(id: permissionId, decision: decision)
+            }
+        }
+        self.notificationManager.onQuestionResolve = { [weak self] questionId, decision, slot in
+            Task { @MainActor [weak self] in
+                self?.resolveQuestionFromNotification(questionId: questionId, slot: slot)
             }
         }
         self.notificationManager.onOpen = { [weak self] _ in
@@ -123,5 +150,41 @@ final class AgentHUDCoordinator {
         } catch {
             Logger.activation.error("Session activation failed: \(error, privacy: .public)")
         }
+    }
+
+    func resolveQuestion(id: String, decision: QuestionDecision, answers: [[String]] = []) {
+        guard let request = store.resolveQuestion(id: id, decision: decision, answers: answers) else { return }
+
+        let agentName = store.sessions[request.sessionId]?.agent ?? "agenthud"
+        let resolveMessage = IPCMessage(
+            version: 1,
+            id: UUID().uuidString,
+            timestamp: Date(),
+            agent: agentName,
+            sessionId: request.sessionId,
+            type: .questionResolve,
+            payload: .questionResolve(
+                QuestionResolvePayload(questionId: request.questionId, decision: decision, answers: answers)
+            )
+        )
+
+        socketServer?.send(connectionID: request.connectionID, message: resolveMessage)
+        notificationManager.removeQuestionNotification(questionId: request.questionId)
+    }
+
+    /// Notification quick-answer decode (§60.8): a slot is only actionable
+    /// for a single single-select question with ≤ 4 options — the slot maps
+    /// to the i-th option label. Anything else falls through to opening the
+    /// HUD. Stale questions (no pending request) are ignored.
+    func resolveQuestionFromNotification(questionId: String, slot: Int?) {
+        guard let request = store.questions[questionId], request.state == .pending else { return }
+        guard let slot,
+              request.questions.count == 1,
+              !request.questions[0].multiple,
+              request.questions[0].options.indices.contains(slot) else {
+            onOpenHUD?()
+            return
+        }
+        resolveQuestion(id: questionId, decision: .answer, answers: [[request.questions[0].options[slot].label]])
     }
 }

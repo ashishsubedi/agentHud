@@ -9,6 +9,10 @@ export interface OpenCodePluginInput {
       path: { id: string; permissionID: string };
       body: { response: 'once' | 'always' | 'reject' };
     }) => Promise<boolean>;
+    question?: {
+      reply: (params: { requestID: string; answers: string[][] }) => Promise<unknown>;
+      reject: (params: { requestID: string }) => Promise<unknown>;
+    };
   };
   directory?: string;
   project?: { name?: string };
@@ -99,6 +103,18 @@ export function createAgentHUDAdapter(
       } catch (err) {
         console.error('[AgentHUD Plugin] Failed to resolve permission via OpenCode HTTP API:', err);
       }
+    },
+    onQuestionResolve: async (_sessionId, questionId, decision, answers) => {
+      if (!input.client.question) return;
+      try {
+        if (decision === 'answer') {
+          await input.client.question.reply({ requestID: questionId, answers });
+        } else {
+          await input.client.question.reject({ requestID: questionId });
+        }
+      } catch (err) {
+        console.error('[AgentHUD Plugin] Failed to answer question via OpenCode HTTP API:', err);
+      }
     }
   });
 
@@ -167,6 +183,16 @@ export function createAgentHUDAdapter(
 
           hudClient.sendSessionUpdated(sessionId, 'working', tool);
           hudClient.sendPermissionRequested(sessionId, permissionId, tool, command);
+        } else if (type === 'question.asked') {
+          const props = event?.properties;
+          if (!props || !props.id || !props.sessionID || !Array.isArray(props.questions)) {
+            console.error('[AgentHUD Plugin] Received invalid question.asked event payload', event);
+            return;
+          }
+
+          const sessionId = props.sessionID as string;
+          hudClient.sendSessionUpdated(sessionId, 'working', 'question');
+          hudClient.sendQuestionRequested(sessionId, props.id as string, props.questions);
         }
       },
       'chat.message': async (input: { sessionID?: string }) => {

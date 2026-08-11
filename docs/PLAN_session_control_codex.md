@@ -1,6 +1,6 @@
 # Agent HUD — OpenCode Session Activation Plan
 
-> **Status:** Planned
+> **Status:** IMPLEMENTED AND VERIFIED (2026-08-11). Session rows activate the owning terminal app; Git log: `9fc0692 feat(hud): session rows activate terminal window`, `b9265e7 fix(activation): verify process identity before activating`, `7df5d1c fix(adapter): activate any terminal, not just Ghostty`, `44511d6 feat(adapter): derive activation app from process ancestry`. Limitations in §27.
 > **Target:** OpenCode + Ghostty
 > **Goal:** Make Agent HUD sessions clickable so the user can jump directly to the running OpenCode instance.
 >

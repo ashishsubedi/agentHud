@@ -22,6 +22,11 @@ function getSocketPath(): string {
 const socketPath = getSocketPath();
 const sessionId = `ses_${crypto.randomUUID().slice(0, 8)}`;
 const permissionId = `per_${crypto.randomUUID().slice(0, 8)}`;
+const questionId = `que_${crypto.randomUUID().slice(0, 8)}`;
+const questionOptions = [
+  { label: 'SwiftUI', description: 'Native declarative macOS UI' },
+  { label: 'AppKit', description: 'Legacy imperative macOS API' }
+];
 
 console.log(`Connecting to Agent HUD socket at: ${socketPath}`);
 
@@ -144,6 +149,32 @@ function sendSessionEnded(): void {
   sendMessage(msg);
 }
 
+function sendQuestionRequested(): void {
+  const msg = {
+    version: 1,
+    id: crypto.randomUUID(),
+    type: 'question.requested',
+    timestamp: new Date().toISOString(),
+    agent: 'opencode',
+    sessionId,
+    payload: {
+      questionId,
+      tool: 'question',
+      questions: [
+        {
+          question: 'Which framework should I use?',
+          header: 'Framework',
+          options: questionOptions,
+          multiple: false,
+          custom: false
+        }
+      ]
+    }
+  };
+  console.log(`-> Sending question.requested (${questionId})`);
+  sendMessage(msg);
+}
+
 let stage = 'hello';
 
 function handleMessage(rawLine: string): void {
@@ -156,16 +187,25 @@ function handleMessage(rawLine: string): void {
       sendSessionStarted();
     } else if (stage === 'session' && msg.type === 'ack') {
       const askPermission = process.argv.includes('--permission');
+      const askQuestion = process.argv.includes('--question');
       if (askPermission) {
         stage = 'permission';
         sendSessionUpdated();
         sendPermissionRequested();
+      } else if (askQuestion) {
+        stage = 'question';
+        sendSessionUpdated();
+        sendQuestionRequested();
       } else {
         stage = 'ended';
         sendSessionEnded();
       }
     } else if (stage === 'permission' && msg.type === 'permission.resolve') {
       console.log(`Permission decision received: ${msg.payload?.decision}`);
+      stage = 'ended';
+      sendSessionEnded();
+    } else if (stage === 'question' && msg.type === 'question.resolve') {
+      console.log(`Question decision received: ${msg.payload?.decision} answers=${JSON.stringify(msg.payload?.answers)}`);
       stage = 'ended';
       sendSessionEnded();
     } else if (stage === 'ended' && msg.type === 'ack') {

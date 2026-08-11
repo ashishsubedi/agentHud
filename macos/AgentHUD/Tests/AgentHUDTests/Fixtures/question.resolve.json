@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e",
+  "type": "question.resolve",
+  "timestamp": "2026-08-11T00:00:07Z",
+  "agent": "agenthud",
+  "sessionId": "ses_abc123",
+  "payload": {
+    "questionId": "que_654321",
+    "decision": "answer",
+    "answers": [["SwiftUI"]]
+  }
+}

@@ -55,6 +55,7 @@ struct SessionListView: View {
                 onActivate(session)
             } label: {
                 content
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

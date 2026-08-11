@@ -16,6 +16,7 @@ export class AgentHUDClient {
     isClosedExplicitly = false;
     clientId;
     onPermissionResolve;
+    onQuestionResolve;
     onConnect;
     onDisconnect;
     constructor(options = {}) {
@@ -25,6 +26,7 @@ export class AgentHUDClient {
         this.agentVersion = options.agentVersion || '1.0.0';
         this.clientId = crypto.randomUUID();
         this.onPermissionResolve = options.onPermissionResolve;
+        this.onQuestionResolve = options.onQuestionResolve;
         this.onConnect = options.onConnect;
         this.onDisconnect = options.onDisconnect;
     }
@@ -113,6 +115,17 @@ export class AgentHUDClient {
             payload: {}
         });
     }
+    sendQuestionRequested(sessionId, questionId, questions, tool) {
+        return this.send({
+            version: 1,
+            id: crypto.randomUUID(),
+            type: 'question.requested',
+            timestamp: new Date().toISOString(),
+            agent: 'opencode',
+            sessionId,
+            payload: { questionId, tool, questions }
+        });
+    }
     sendPermissionRequested(sessionId, permissionId, tool, command, workingDirectory, description) {
         return this.send({
             version: 1,
@@ -158,6 +171,14 @@ export class AgentHUDClient {
             if (msg.sessionId && payload?.permissionId && payload?.decision) {
                 if (this.onPermissionResolve) {
                     this.onPermissionResolve(msg.sessionId, payload.permissionId, payload.decision);
+                }
+            }
+        }
+        else if (msg.type === 'question.resolve') {
+            const payload = msg.payload;
+            if (msg.sessionId && payload?.questionId && payload?.decision) {
+                if (this.onQuestionResolve) {
+                    this.onQuestionResolve(msg.sessionId, payload.questionId, payload.decision, payload.answers ?? []);
                 }
             }
         }
