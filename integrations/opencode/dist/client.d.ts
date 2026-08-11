@@ -26,7 +26,7 @@ export declare class AgentHUDClient {
     close(): void;
     get connected(): boolean;
     send(msg: MessageEnvelope): boolean;
-    sendSessionStarted(sessionId: string, projectPath: string, displayName: string): boolean;
+    sendSessionStarted(sessionId: string, projectPath: string, displayName: string, branch?: string): boolean;
     sendSessionUpdated(sessionId: string, status: 'idle' | 'working', currentTool?: string): boolean;
     sendSessionEnded(sessionId: string): boolean;
     sendPermissionRequested(sessionId: string, permissionId: string, tool: string, command?: string, workingDirectory?: string, description?: string): boolean;

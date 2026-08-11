@@ -15,6 +15,16 @@ struct SessionListView: View {
                         .font(.body)
                         .fontWeight(.medium)
 
+                    if let branch = session.branch, !branch.isEmpty {
+                        Text(branch)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.05))
+                            .cornerRadius(4)
+                    }
+
                     Spacer()
 
                     if let tool = session.currentTool, !tool.isEmpty {

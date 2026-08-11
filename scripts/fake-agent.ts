@@ -85,7 +85,8 @@ function sendSessionStarted(): void {
     sessionId,
     payload: {
       projectPath: process.cwd(),
-      displayName: path.basename(process.cwd())
+      displayName: path.basename(process.cwd()),
+      branch: 'main'
     }
   };
   console.log(`-> Sending session.started (${sessionId})`);

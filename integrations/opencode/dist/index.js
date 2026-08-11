@@ -1,5 +1,16 @@
 import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { AgentHUDClient } from './client.js';
+function getGitBranch(projectPath) {
+    const result = spawnSync('git', ['-C', projectPath, 'branch', '--show-current'], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 2000
+    });
+    if (result.status !== 0)
+        return undefined;
+    const branch = result.stdout.toString('utf8').trim();
+    return branch || undefined;
+}
 function extractSessionId(event) {
     if (!event)
         return undefined;
@@ -37,7 +48,7 @@ export function createAgentHUDAdapter(input, socketPath, options) {
                 registerSession(options.initialSessionId);
             }
             for (const sid of activeSessions) {
-                hudClient.sendSessionStarted(sid, projectPath, displayName);
+                hudClient.sendSessionStarted(sid, projectPath, displayName, getGitBranch(projectPath));
             }
         },
         onPermissionResolve: async (sessionId, permissionId, decision) => {
@@ -60,7 +71,7 @@ export function createAgentHUDAdapter(input, socketPath, options) {
             return;
         activeSessions.add(sessionId);
         if (hudClient.connected) {
-            hudClient.sendSessionStarted(sessionId, projectPath, displayName);
+            hudClient.sendSessionStarted(sessionId, projectPath, displayName, getGitBranch(projectPath));
         }
     }
     hudClient.connect();

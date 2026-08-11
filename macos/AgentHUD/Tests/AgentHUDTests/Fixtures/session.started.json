@@ -7,6 +7,7 @@
   "sessionId": "ses_abc123",
   "payload": {
     "projectPath": "/Users/example/project",
-    "displayName": "my-project"
+    "displayName": "my-project",
+    "branch": "feature/notifications"
   }
 }

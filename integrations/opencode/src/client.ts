@@ -103,7 +103,12 @@ export class AgentHUDClient {
     }
   }
 
-  public sendSessionStarted(sessionId: string, projectPath: string, displayName: string): boolean {
+  public sendSessionStarted(
+    sessionId: string,
+    projectPath: string,
+    displayName: string,
+    branch?: string
+  ): boolean {
     return this.send({
       version: 1,
       id: crypto.randomUUID(),
@@ -111,7 +116,7 @@ export class AgentHUDClient {
       timestamp: new Date().toISOString(),
       agent: 'opencode',
       sessionId,
-      payload: { projectPath, displayName }
+      payload: { projectPath, displayName, branch }
     });
   }
 

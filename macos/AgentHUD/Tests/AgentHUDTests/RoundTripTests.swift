@@ -123,6 +123,10 @@ struct RoundTripTests {
         coordinator.resolvePermission(id: "per_rt2", decision: .deny)
         #expect(store.permissions["per_rt2"]?.state == .denied)
 
+        // ponytail: flaky under parallel suite load — resolveLine has come
+        // back nil once (resolve write raced store resolution). Upgrade:
+        // await coordinator delivery (async send) or poll until resolve
+        // arrives instead of single readLine.
         let resolveLine = try client.readLine()
         #expect(resolveLine != nil)
         let resolveMsg = try IPCMessage.decode(Data((resolveLine ?? "").utf8))

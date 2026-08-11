@@ -23,6 +23,7 @@ export interface AckPayload {
 export interface SessionStartedPayload {
     projectPath: string;
     displayName: string;
+    branch?: string;
 }
 export interface SessionUpdatedPayload {
     status: 'idle' | 'working';

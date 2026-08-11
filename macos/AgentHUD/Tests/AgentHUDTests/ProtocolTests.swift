@@ -102,6 +102,15 @@ struct ProtocolTests {
         #expect(payload.agentVersion == "1.18.16")
     }
 
+    @Test func fixtureSessionStartedPayloadFields() throws {
+        let message = try IPCMessage.decode(try Self.fixture("session.started"))
+        guard case .sessionStarted(let payload) = message.payload else {
+            Issue.record("expected session.started payload"); return
+        }
+        #expect(payload.displayName == "my-project")
+        #expect(payload.branch == "feature/notifications")
+    }
+
     @Test func fixturePermissionRequestedPayloadFields() throws {
         let message = try IPCMessage.decode(try Self.fixture("permission.requested"))
         guard case .permissionRequested(let payload) = message.payload else {

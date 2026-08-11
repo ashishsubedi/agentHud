@@ -44,6 +44,7 @@ struct AckPayload: Codable, Equatable, Sendable {
 struct SessionStartedPayload: Codable, Equatable, Sendable {
     var projectPath: String?
     var displayName: String
+    var branch: String?
 }
 
 struct SessionUpdatedPayload: Codable, Equatable, Sendable {

@@ -33,6 +33,7 @@ final class SessionStore {
                 agent: message.agent,
                 displayName: payload.displayName,
                 projectPath: payload.projectPath ?? "",
+                branch: payload.branch,
                 status: .idle,
                 currentTool: nil,
                 connectionID: connectionID,

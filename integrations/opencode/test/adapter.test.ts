@@ -4,6 +4,7 @@ import * as net from 'node:net';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import * as fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { parseMessage, encodeMessage } from '../dist/protocol.js';
 import { AgentHUDClient } from '../dist/client.js';
 import { createAgentHUDAdapter } from '../dist/index.js';
@@ -210,6 +211,64 @@ describe('OpenCode Adapter', () => {
           adapter.shutdown();
           done();
         }, 50);
+      }, 50);
+    });
+  });
+
+  it('includes the git branch in session.started when project is a git repo', (t, done) => {
+    const repoDir = fs.mkdtempSync(path.join(tmpDir, 'repo-'));
+    let receivedBranch: string | undefined;
+    let gitAvailable = true;
+    const init = spawnSync('git', ['-C', repoDir, 'init', '-b', 'main'], { stdio: 'ignore' });
+    if (init.status !== 0) {
+      gitAvailable = false;
+    } else {
+      spawnSync('git', ['-C', repoDir, 'config', 'user.email', 't@t'], { stdio: 'ignore' });
+      spawnSync('git', ['-C', repoDir, 'config', 'user.name', 't'], { stdio: 'ignore' });
+    }
+    if (!gitAvailable) {
+      t.skip('git not available');
+      done();
+      return;
+    }
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started') {
+            receivedBranch = (msg.payload as { branch?: string }).branch;
+          }
+        }
+      });
+    });
+
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true
+      }
+    };
+
+    server.listen(socketPath, () => {
+      const adapter = createAgentHUDAdapter(mockInput, socketPath, {
+        initialSessionId: 'ses_git_1',
+        projectPath: repoDir
+      });
+      setTimeout(() => {
+        assert.strictEqual(receivedBranch, 'main', 'expected branch main in session.started');
+        adapter.shutdown();
+        done();
       }, 50);
     });
   });

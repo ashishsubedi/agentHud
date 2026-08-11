@@ -37,6 +37,26 @@ struct SessionStoreTests {
         #expect(store.permissionOrder == ["p2"])
     }
 
+    @Test func sessionStartedStoresBranch() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "s1",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(
+                           projectPath: "/p", displayName: "proj", branch: "feature/x"))),
+            connectionID: 1
+        )
+        #expect(store.sessions["s1"]?.branch == "feature/x")
+
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "s2",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "other"))),
+            connectionID: 1
+        )
+        #expect(store.sessions["s2"]?.branch == nil)
+    }
+
     @Test func sessionOrderTracksInsertionAndRemoval() {
         let store = SessionStore()
         store.handleMessage(

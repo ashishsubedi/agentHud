@@ -2057,15 +2057,32 @@ Simple record of the changes made after M0-M9 completion.
 - `AlertManager` sound closures are injectable for tests
   (`onTaskComplete`).
 
-## 58.4 Session list ordering
+## 58.4 Session list layout (no reordering)
 
-- Sessions owning pending permissions sort first, in permission arrival
-  order (matching the permission cards above them); remaining sessions
-  keep insertion order.
-- `SessionStore` now tracks `sessionOrder` and `permissionOrder` arrays —
+- The HUD is split into two sections separated by a `Divider`: pending
+  permissions (top) and running sessions (below).
+- Sessions are **not** reordered to put permission-owning sessions first —
+  because the sections are already separated, reordering only confused
+  which session a card belonged to. Sessions render in strict insertion
+  order.
+- `SessionStore` still tracks `sessionOrder` and `permissionOrder` arrays —
   `Dictionary.values` iteration is hash-ordered, not insertion-ordered,
   so arrival order is stored explicitly and pruned on resolve/end/
   disconnect.
+
+## 58.8 Session list scroll + git branch
+
+- The HUD body is wrapped in a `ScrollView` capped at `maxHeight: 480` so
+  many sessions/permissions scroll vertically instead of overflowing the
+  popover/panel (contentSize is set from `fittingSize` at setup).
+- Each session row shows the git branch/worktree it runs in as a caption
+  chip (e.g. `main`) under the display name, when the adapter can detect
+  one.
+- Protocol: `session.started` payload gains optional `branch?: string`
+  (optional so old fixtures/clients still decode). Adapter detects it with
+  `git -C <projectPath> branch --show-current` (spawnSync, 2s timeout,
+  silent failure → field omitted). Swift `AgentSession.branch` is `String?`.
+- `scripts/fake-agent.ts` sends `branch: 'main'`.
 
 ## 58.5 Socket server threading
 
