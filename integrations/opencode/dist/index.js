@@ -11,9 +11,21 @@ function getGitBranch(projectPath) {
     const branch = result.stdout.toString('utf8').trim();
     return branch || undefined;
 }
+const TERMINAL_APPS = {
+    Ghostty: { bundle: 'Ghostty.app', display: 'Ghostty' },
+    Apple_Terminal: { bundle: 'Terminal.app', display: 'Terminal' },
+    iTerm2: { bundle: 'iTerm.app', display: 'iTerm2' },
+    WezTerm: { bundle: 'WezTerm.app', display: 'WezTerm' },
+    kitty: { bundle: 'kitty.app', display: 'kitty' }
+};
+export function terminalAppFor(token) {
+    if (!token)
+        return undefined;
+    return TERMINAL_APPS[token];
+}
 function getActivationContext() {
-    const application = process.env.TERM_PROGRAM;
-    if (!application)
+    const term = terminalAppFor(process.env.TERM_PROGRAM);
+    if (!term)
         return undefined;
     const result = spawnSync('ps', ['-axo', 'pid=,comm='], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 });
     if (result.status !== 0)
@@ -22,10 +34,10 @@ function getActivationContext() {
         .toString('utf8')
         .split('\n')
         .map((line) => line.trim().match(/^(\d+)\s+(.+)$/))
-        .find((m) => m && /Ghostty/i.test(m[2]) && m[2].includes('/Applications/Ghostty.app'));
+        .find((m) => m && m[2].includes(term.bundle));
     if (!match)
         return undefined;
-    return { application, pid: Number(match[1]) };
+    return { application: term.display, pid: Number(match[1]) };
 }
 function extractSessionId(event) {
     if (!event)

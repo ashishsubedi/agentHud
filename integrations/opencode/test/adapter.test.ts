@@ -7,7 +7,7 @@ import * as fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { parseMessage, encodeMessage } from '../dist/protocol.js';
 import { AgentHUDClient } from '../dist/client.js';
-import { createAgentHUDAdapter } from '../dist/index.js';
+import { createAgentHUDAdapter, terminalAppFor } from '../dist/index.js';
 
 describe('OpenCode Adapter', () => {
   let tmpDir: string;
@@ -275,6 +275,14 @@ describe('OpenCode Adapter', () => {
         done();
       }, 100);
     });
+  });
+
+  it('maps TERM_PROGRAM token to the app identity used for activation', () => {
+    assert.deepStrictEqual(terminalAppFor('Ghostty'), { bundle: 'Ghostty.app', display: 'Ghostty' });
+    assert.deepStrictEqual(terminalAppFor('Apple_Terminal'), { bundle: 'Terminal.app', display: 'Terminal' });
+    assert.deepStrictEqual(terminalAppFor('iTerm2'), { bundle: 'iTerm.app', display: 'iTerm2' });
+    assert.deepStrictEqual(terminalAppFor('WezTerm'), { bundle: 'WezTerm.app', display: 'WezTerm' });
+    assert.deepStrictEqual(terminalAppFor('some-unknown-app'), undefined);
   });
 
   it('does not register subagent (child) sessions, only top-level sessions', (t, done) => {

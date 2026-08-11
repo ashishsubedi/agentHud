@@ -21,6 +21,10 @@ export interface AdapterOptions {
     displayName?: string;
     projectPath?: string;
 }
+export declare function terminalAppFor(token: string | undefined): {
+    bundle: string;
+    display: string;
+} | undefined;
 export declare function createAgentHUDAdapter(input: OpenCodePluginInput, socketPath?: string, options?: AdapterOptions): {
     hudClient: AgentHUDClient;
     shutdown: () => void;
