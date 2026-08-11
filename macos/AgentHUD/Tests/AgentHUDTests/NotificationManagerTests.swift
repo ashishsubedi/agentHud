@@ -11,6 +11,9 @@ struct NotificationManagerTests {
         let denyDecision = NotificationManager.decision(forActionIdentifier: NotificationManager.actionDeny)
         #expect(denyDecision == .deny)
 
+        let alwaysDecision = NotificationManager.decision(forActionIdentifier: NotificationManager.actionAlways)
+        #expect(alwaysDecision == .always)
+
         let defaultDecision = NotificationManager.decision(forActionIdentifier: UNNotificationDefaultActionIdentifier)
         #expect(defaultDecision == nil)
     }
@@ -18,9 +21,25 @@ struct NotificationManagerTests {
     @Test func notificationCategoryRegistration() {
         let category = NotificationManager.permissionCategory
         #expect(category.identifier == NotificationManager.categoryIdentifier)
-        #expect(category.actions.count == 2)
+        #expect(category.actions.count == 3)
         #expect(category.actions.contains { $0.identifier == NotificationManager.actionApprove })
+        #expect(category.actions.contains { $0.identifier == NotificationManager.actionAlways })
         #expect(category.actions.contains { $0.identifier == NotificationManager.actionDeny })
+    }
+
+    @Test func alwaysActionResolvesPermission() {
+        var opened: String?
+        var resolved: String?
+        var decision: PermissionDecision?
+        let manager = NotificationManager(
+            onResolve: { id, d in resolved = id; decision = d },
+            onOpen: { id in opened = id }
+        )
+
+        manager.handle(actionIdentifier: NotificationManager.actionAlways, permissionId: "per_4")
+        #expect(resolved == "per_4")
+        #expect(decision == .always)
+        #expect(opened == nil)
     }
 
     @Test func bodyClickOpensHUD() {

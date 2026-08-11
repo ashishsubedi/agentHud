@@ -72,4 +72,22 @@ struct PermissionStateMachineTests {
         let store = SessionStore()
         #expect(store.resolvePermission(id: "nonexistent", decision: .approve) == nil)
     }
+
+    @Test func alwaysResolvesToApproved() {
+        let store = SessionStore()
+        let permMsg = IPCMessage(
+            version: 1, id: "m-1", timestamp: Date(), agent: "opencode",
+            sessionId: "ses_1", type: .permissionRequested,
+            payload: .permissionRequested(PermissionRequestedPayload(permissionId: "per_1", tool: "bash", command: "ls"))
+        )
+        store.handleMessage(permMsg, connectionID: 1)
+
+        let resolved = store.resolvePermission(id: "per_1", decision: .always)
+        #expect(resolved?.state == .approved)
+        #expect(store.permissions["per_1"]?.state == .approved)
+
+        let second = store.resolvePermission(id: "per_1", decision: .deny)
+        #expect(second == nil)
+        #expect(store.permissions["per_1"]?.state == .approved)
+    }
 }

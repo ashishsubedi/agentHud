@@ -22,6 +22,7 @@ enum IPCMessageType: String, Codable, CaseIterable, Sendable {
 
 enum PermissionDecision: String, Codable, Sendable {
     case approve
+    case always
     case deny
 }
 
@@ -195,7 +196,7 @@ struct IPCMessage: Codable, Equatable, Sendable {
                 payload = .permissionRequested(try container.decode(PermissionRequestedPayload.self, forKey: .payload))
             case .permissionResolve:
                 let p = try container.decode(PermissionResolvePayload.self, forKey: .payload)
-                guard p.decision == .approve || p.decision == .deny else {
+                guard p.decision == .approve || p.decision == .always || p.decision == .deny else {
                     throw IPCMessageError.invalidPayload("decision")
                 }
                 payload = .permissionResolve(p)

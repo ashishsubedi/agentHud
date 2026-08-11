@@ -72,6 +72,15 @@ struct ProtocolTests {
         #expect(decoded == message)
     }
 
+    @Test func roundTripPermissionResolveAlways() throws {
+        let message = IPCMessage(
+            version: 1, id: "d2", timestamp: Date(timeIntervalSince1970: 1_728_000_001),
+            agent: "a", sessionId: "ses_1", type: .permissionResolve,
+            payload: .permissionResolve(PermissionResolvePayload(permissionId: "per_3", decision: .always)))
+        let decoded = try IPCMessage.decode(IPCMessage.encode(message))
+        #expect(decoded == message)
+    }
+
     @Test func fixtureDecodesEveryMessageType() throws {
         let cases: [(String, IPCMessageType)] = [
             ("hello", .hello),

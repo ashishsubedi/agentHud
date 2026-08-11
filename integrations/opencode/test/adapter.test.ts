@@ -261,6 +261,70 @@ describe('OpenCode Adapter', () => {
     assert.deepStrictEqual(findTerminalAncestor(ps, 400), { application: 'iTerm2', pid: 200 });
   });
 
+  it('maps the always decision to the always HTTP response', (t, done) => {
+    let httpApiBody: any = null;
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'permission.requested') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'res-1', type: 'permission.resolve',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              sessionId: 'ses_123',
+              payload: { permissionId: 'per_456', decision: 'always' }
+            }) + '\n');
+          }
+        }
+      });
+    });
+
+    let adapter: ReturnType<typeof createAgentHUDAdapter>;
+
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async (params: any) => {
+          httpApiBody = params.body;
+          assert.strictEqual(params.body.response, 'always');
+          adapter.shutdown();
+          done();
+          return true;
+        }
+      }
+    };
+
+    server.listen(socketPath, () => {
+      adapter = createAgentHUDAdapter(mockInput, socketPath);
+
+      setTimeout(() => {
+        assert.ok(adapter.hooks.event);
+        adapter.hooks.event({
+          event: {
+            type: 'permission.asked',
+            properties: {
+              id: 'per_456',
+              sessionID: 'ses_123',
+              permission: 'bash',
+              metadata: { command: 'echo test' }
+            }
+          }
+        });
+      }, 50);
+    });
+  });
+
   it('does not register subagent (child) sessions, only top-level sessions', (t, done) => {
     const started: string[] = [];
     let permissionFromChild: string | null = null;

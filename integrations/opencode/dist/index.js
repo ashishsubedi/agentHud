@@ -90,7 +90,7 @@ export function createAgentHUDAdapter(input, socketPath, options) {
         },
         onPermissionResolve: async (sessionId, permissionId, decision) => {
             try {
-                const responseValue = decision === 'approve' ? 'once' : 'reject';
+                const responseValue = decision === 'approve' ? 'once' : decision === 'always' ? 'always' : 'reject';
                 await input.client.postSessionIdPermissionsPermissionId({
                     path: { id: sessionId, permissionID: permissionId },
                     body: { response: responseValue }

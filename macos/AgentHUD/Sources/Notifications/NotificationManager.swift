@@ -5,12 +5,15 @@ import os
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let categoryIdentifier = "PERMISSION"
     static let actionApprove = "APPROVE"
+    static let actionAlways = "ALWAYS"
     static let actionDeny = "DENY"
 
     static func decision(forActionIdentifier id: String) -> PermissionDecision? {
         switch id {
         case actionApprove:
             return .approve
+        case actionAlways:
+            return .always
         case actionDeny:
             return .deny
         default:
@@ -24,6 +27,11 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @un
             title: "Approve",
             options: []
         )
+        let alwaysAction = UNNotificationAction(
+            identifier: actionAlways,
+            title: "Always",
+            options: []
+        )
         let denyAction = UNNotificationAction(
             identifier: actionDeny,
             title: "Deny",
@@ -31,7 +39,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @un
         )
         return UNNotificationCategory(
             identifier: categoryIdentifier,
-            actions: [approveAction, denyAction],
+            actions: [approveAction, alwaysAction, denyAction],
             intentIdentifiers: [],
             options: []
         )

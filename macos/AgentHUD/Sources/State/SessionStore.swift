@@ -91,7 +91,7 @@ final class SessionStore {
     func resolvePermission(id: String, decision: PermissionDecision) -> PermissionRequest? {
         guard var request = permissions[id], request.state == .pending else { return nil }
         switch decision {
-        case .approve:
+        case .approve, .always:
             request.state = .approved
         case .deny:
             request.state = .denied

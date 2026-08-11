@@ -89,6 +89,14 @@ struct PermissionView: View {
                 .buttonStyle(.bordered)
 
                 Button {
+                    onResolve?(.always)
+                } label: {
+                    Text("Always")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+
+                Button {
                     onResolve?(.approve)
                 } label: {
                     Text("Approve")
