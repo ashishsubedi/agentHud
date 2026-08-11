@@ -2,7 +2,7 @@ import type { MessageEnvelope } from './protocol.js';
 export interface AgentHUDClientOptions {
     socketPath?: string;
     agentVersion?: string;
-    onPermissionResolve?: (sessionId: string, permissionId: string, decision: 'approve' | 'deny') => void;
+    onPermissionResolve?: (sessionId: string, permissionId: string, decision: 'approve' | 'always' | 'deny') => void;
     onConnect?: () => void;
     onDisconnect?: () => void;
 }

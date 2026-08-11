@@ -14,7 +14,7 @@ import {
 export interface AgentHUDClientOptions {
   socketPath?: string;
   agentVersion?: string;
-  onPermissionResolve?: (sessionId: string, permissionId: string, decision: 'approve' | 'deny') => void;
+  onPermissionResolve?: (sessionId: string, permissionId: string, decision: 'approve' | 'always' | 'deny') => void;
   onConnect?: () => void;
   onDisconnect?: () => void;
 }
@@ -31,7 +31,7 @@ export class AgentHUDClient {
   private maxBackoffDelay = 30000;
   private isClosedExplicitly = false;
   private clientId: string;
-  private onPermissionResolve?: (sessionId: string, permissionId: string, decision: 'approve' | 'deny') => void;
+  private onPermissionResolve?: (sessionId: string, permissionId: string, decision: 'approve' | 'always' | 'deny') => void;
   private onConnect?: () => void;
   private onDisconnect?: () => void;
 
