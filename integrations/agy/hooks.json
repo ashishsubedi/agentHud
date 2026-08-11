@@ -1,0 +1,15 @@
+{
+  "agent-hud-permission-gate": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "command": "node dist/index.js",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}
