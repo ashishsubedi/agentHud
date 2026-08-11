@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** ALL MILESTONES COMPLETE (M0-M9). Active session visibility, permission session context, and AlertManager audio alerts verified (2026-08-11).
+> **Status:** ALL MILESTONES COMPLETE (M0-M9). Active session visibility, permission session context, and AlertManager audio alerts verified (2026-08-11). Post-V1 UX/audio/ordering changes recorded in §58 (2026-08-11).
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -2024,7 +2024,73 @@ These belong to future versions.
 
 ---
 
-# 53. Future Architecture
+# 58. Post-V1 Changes (2026-08-11)
+
+Simple record of the changes made after M0-M9 completion.
+
+## 58.1 Menu bar interaction
+
+- Replaced `MenuBarExtra` with an AppKit `NSStatusItem` + `NSPopover`
+  (MenuBarExtra cannot handle right-click).
+- Left-click on the icon toggles the HUD popover.
+- Right-click opens a context menu:
+  - **Float Window on Top** — checkmarked toggle.
+  - **Quit**.
+- `Cmd+Q` still works via the standard app menu.
+
+## 58.2 Floating HUD
+
+- With "Float Window on Top" enabled, the HUD renders in an always-on-top
+  `NSPanel` (`.floating` level, `hidesOnDeactivate = false`) showing the
+  same `HUDView` content. Fullscreen apps still cover it.
+- Left-click while floating closes the panel and returns to menu/popover
+  mode. The context-menu toggle switches both ways.
+
+## 58.3 Audio alerts
+
+- Sounds play only for two events:
+  1. **Permission required** — via the notification banner sound
+     (`content.sound = .default`). The duplicate `NSSound.beep()` was
+     removed (previously every permission double-sounded).
+  2. **Task complete** — `session.updated` working → idle transition
+     triggers `AlertManager.playTaskComplete()` (a beep).
+- `AlertManager` sound closures are injectable for tests
+  (`onTaskComplete`).
+
+## 58.4 Session list ordering
+
+- Sessions owning pending permissions sort first, in permission arrival
+  order (matching the permission cards above them); remaining sessions
+  keep insertion order.
+- `SessionStore` now tracks `sessionOrder` and `permissionOrder` arrays —
+  `Dictionary.values` iteration is hash-ordered, not insertion-ordered,
+  so arrival order is stored explicitly and pruned on resolve/end/
+  disconnect.
+
+## 58.5 Socket server threading
+
+- Accept and per-connection read loops moved from `Task.detached` to
+  dedicated OS threads. Blocking `accept`/`read` syscalls on the
+  cooperative pool starved other detached tasks under parallel load
+  (servers silently stopped accepting; full test suite hung ~20s).
+  Verified: 10/10 full-suite runs green.
+
+## 58.6 Fake agent
+
+- `scripts/fake-agent.ts` now sends `session.updated` (working, bash)
+  before `permission.requested`, mirroring the real adapter — the
+  requesting session shows as Working instead of Idle.
+
+## 58.7 Adapter status events
+
+- Adapter (M9 wiring, now committed) sends `session.updated`
+  working/idle on verified OpenCode signals: `chat.message`,
+  `tool.execute.before`, `session.idle`/`session.working`/`session.next.*`,
+  and working + tool before every `permission.asked` forward.
+
+---
+
+# 59. Future Architecture
 
 V1 should intentionally make V2 possible without changing the Swift core.
 

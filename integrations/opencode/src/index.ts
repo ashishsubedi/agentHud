@@ -1,15 +1,15 @@
+import * as path from 'node:path';
 import { AgentHUDClient } from './client.js';
 
-export interface OpenCodePluginContext {
+export interface OpenCodePluginInput {
   client: {
     postSessionIdPermissionsPermissionId: (params: {
       path: { id: string; permissionID: string };
       body: { response: 'once' | 'always' | 'reject' };
     }) => Promise<boolean>;
   };
-  app: {
-    event: (eventName: string, handler: (event: Record<string, any>) => Promise<void> | void) => void;
-  };
+  directory?: string;
+  project?: { name?: string };
 }
 
 export interface AdapterOptions {
@@ -18,28 +18,61 @@ export interface AdapterOptions {
   projectPath?: string;
 }
 
+function extractSessionId(event: Record<string, any>): string | undefined {
+  if (!event) return undefined;
+
+  if (typeof event.properties?.sessionID === 'string') return event.properties.sessionID;
+  if (typeof event.sessionID === 'string') return event.sessionID;
+
+  const type = event.type || '';
+  if (
+    type === 'session.created' ||
+    type === 'session.started' ||
+    type === 'session.idle' ||
+    type === 'session.ended' ||
+    type === 'session.deleted' ||
+    type === 'session.status' ||
+    type === 'session.updated'
+  ) {
+    const id = event.properties?.id || event.properties?.info?.id || event.id;
+    if (
+      typeof id === 'string' &&
+      !id.startsWith('per_') &&
+      !id.startsWith('msg_') &&
+      !id.startsWith('part_') &&
+      !id.startsWith('call_')
+    ) {
+      return id;
+    }
+  }
+
+  return undefined;
+}
+
 export function createAgentHUDAdapter(
-  context: OpenCodePluginContext,
+  input: OpenCodePluginInput,
   socketPath?: string,
   options?: AdapterOptions
 ) {
   const activeSessions = new Set<string>();
 
+  const projectPath = options?.projectPath || input.directory || process.cwd();
+  const displayName = options?.displayName || input.project?.name || path.basename(projectPath) || 'opencode';
+
   const hudClient = new AgentHUDClient({
     socketPath,
     onConnect: () => {
       if (options?.initialSessionId) {
-        registerSession(
-          options.initialSessionId,
-          options.projectPath || process.cwd(),
-          options.displayName || 'opencode'
-        );
+        registerSession(options.initialSessionId);
+      }
+      for (const sid of activeSessions) {
+        hudClient.sendSessionStarted(sid, projectPath, displayName);
       }
     },
     onPermissionResolve: async (sessionId, permissionId, decision) => {
       try {
         const responseValue = decision === 'approve' ? 'once' : 'reject';
-        await context.client.postSessionIdPermissionsPermissionId({
+        await input.client.postSessionIdPermissionsPermissionId({
           path: { id: sessionId, permissionID: permissionId },
           body: { response: responseValue }
         });
@@ -49,71 +82,85 @@ export function createAgentHUDAdapter(
     }
   });
 
-  function registerSession(sessionId: string, projectPath?: string, displayName?: string) {
-    if (!sessionId) return;
-    const name = displayName || 'opencode';
-    const path = projectPath || process.cwd();
+  function registerSession(sessionId: string) {
+    if (!sessionId || sessionId.startsWith('per_') || sessionId.startsWith('msg_') || sessionId.startsWith('part_') || sessionId.startsWith('call_')) return;
+    if (activeSessions.has(sessionId)) return;
     activeSessions.add(sessionId);
     if (hudClient.connected) {
-      hudClient.sendSessionStarted(sessionId, path, name);
+      hudClient.sendSessionStarted(sessionId, projectPath, displayName);
     }
   }
 
   hudClient.connect();
 
-  // Listen to OpenCode event bus
-  context.app.event('session.created', (event: Record<string, any>) => {
-    const sid = event?.properties?.id || event?.properties?.sessionID;
-    if (sid) registerSession(sid);
-  });
-
-  context.app.event('session.started', (event: Record<string, any>) => {
-    const sid = event?.properties?.id || event?.properties?.sessionID;
-    if (sid) registerSession(sid);
-  });
-
-  context.app.event('session.idle', (event: Record<string, any>) => {
-    const sid = event?.properties?.id || event?.properties?.sessionID;
-    if (sid && hudClient.connected) {
-      hudClient.sendSessionUpdated(sid, 'idle');
-    }
-  });
-
-  context.app.event('session.ended', (event: Record<string, any>) => {
-    const sid = event?.properties?.id || event?.properties?.sessionID;
-    if (sid && hudClient.connected) {
-      hudClient.sendSessionEnded(sid);
-      activeSessions.delete(sid);
-    }
-  });
-
-  context.app.event('permission.asked', (event: Record<string, any>) => {
-    const props = event?.properties;
-    if (!props || !props.id || !props.sessionID) {
-      console.error('[AgentHUD Plugin] Received invalid permission.asked event payload', event);
-      return;
-    }
-
-    const sessionId = props.sessionID as string;
-    const permissionId = props.id as string;
-    const tool = (props.permission as string) || 'unknown';
-    const command = props.metadata?.command as string | undefined;
-
-    if (!activeSessions.has(sessionId)) {
-      registerSession(sessionId);
-    }
-
-    if (hudClient.connected) {
-      hudClient.sendPermissionRequested(sessionId, permissionId, tool, command);
-    }
-  });
-
   return {
     hudClient,
-    shutdown: () => hudClient.close()
+    shutdown: () => hudClient.close(),
+    hooks: {
+      event: async ({ event }: { event: Record<string, any> }) => {
+        if (!event) return;
+        const type = event.type;
+        const sid = extractSessionId(event);
+
+        if (type === 'session.ended' || type === 'session.deleted') {
+          if (sid && hudClient.connected) {
+            hudClient.sendSessionEnded(sid);
+            activeSessions.delete(sid);
+          }
+          return;
+        }
+
+        if (sid) {
+          registerSession(sid);
+        }
+
+        if (!hudClient.connected || !sid) return;
+
+        if (type === 'session.idle' || event?.properties?.status === 'idle') {
+          hudClient.sendSessionUpdated(sid, 'idle');
+        } else if (
+          type === 'session.working' ||
+          event?.properties?.status === 'working' ||
+          type.startsWith('session.next.')
+        ) {
+          hudClient.sendSessionUpdated(sid, 'working');
+        } else if (type === 'permission.asked') {
+          const props = event?.properties;
+          if (!props || !props.id || !props.sessionID) {
+            console.error('[AgentHUD Plugin] Received invalid permission.asked event payload', event);
+            return;
+          }
+
+          const sessionId = props.sessionID as string;
+          const permissionId = props.id as string;
+          const tool = (props.permission as string) || 'unknown';
+          const command = props.metadata?.command as string | undefined;
+
+          hudClient.sendSessionUpdated(sessionId, 'working', tool);
+          hudClient.sendPermissionRequested(sessionId, permissionId, tool, command);
+        }
+      },
+      'chat.message': async (input: { sessionID?: string }) => {
+        if (input?.sessionID) {
+          registerSession(input.sessionID);
+          if (hudClient.connected) {
+            hudClient.sendSessionUpdated(input.sessionID, 'working');
+          }
+        }
+      },
+      'tool.execute.before': async (input: { sessionID?: string; tool?: string }) => {
+        if (input?.sessionID) {
+          registerSession(input.sessionID);
+          if (hudClient.connected) {
+            hudClient.sendSessionUpdated(input.sessionID, 'working', input.tool);
+          }
+        }
+      }
+    }
   };
 }
 
-export default function AgentHUDPlugin(context: OpenCodePluginContext) {
-  return createAgentHUDAdapter(context);
+export default function AgentHUDPlugin(input: OpenCodePluginInput) {
+  const adapter = createAgentHUDAdapter(input);
+  return adapter.hooks;
 }

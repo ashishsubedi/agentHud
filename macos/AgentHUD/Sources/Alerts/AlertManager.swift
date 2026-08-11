@@ -1,8 +1,10 @@
 import AppKit
 import Foundation
 
-final class AlertManager: Sendable {
-    func playPermissionAlert() {
-        NSSound.beep()
+final class AlertManager: @unchecked Sendable {
+    var onTaskComplete: @Sendable () -> Void = { NSSound.beep() }
+
+    func playTaskComplete() {
+        onTaskComplete()
     }
 }

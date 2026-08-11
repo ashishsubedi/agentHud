@@ -5,7 +5,20 @@ struct HUDView: View {
     var onResolve: ((String, PermissionDecision) -> Void)? = nil
 
     private var pendingPermissions: [PermissionRequest] {
-        store.permissions.values.filter { $0.state == .pending }
+        store.permissionOrder.compactMap { store.permissions[$0] }.filter { $0.state == .pending }
+    }
+
+    var orderedSessions: [AgentSession] {
+        let sessions = store.sessionOrder.compactMap { store.sessions[$0] }
+        let priority: [String: Int] = Dictionary(
+            uniqueKeysWithValues: pendingPermissions.enumerated().map { ($0.element.sessionId, $0.offset) }
+        )
+        return sessions.enumerated().sorted { lhs, rhs in
+            let left = priority[lhs.element.sessionId] ?? sessions.count + lhs.offset
+            let right = priority[rhs.element.sessionId] ?? sessions.count + rhs.offset
+            return left < right
+        }
+        .map(\.element)
     }
 
     var body: some View {
@@ -49,18 +62,7 @@ struct HUDView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 8)
             } else {
-                SessionListView(sessions: Array(store.sessions.values))
-            }
-
-            Divider()
-
-            // Footer
-            HStack {
-                Spacer()
-                Button("Quit") {
-                    NSApp.terminate(nil)
-                }
-                .keyboardShortcut("q", modifiers: .command)
+                SessionListView(sessions: orderedSessions)
             }
         }
         .padding(16)

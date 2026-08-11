@@ -6,6 +6,8 @@ import Observation
 final class SessionStore {
     var sessions: [String: AgentSession] = [:]
     var permissions: [String: PermissionRequest] = [:]
+    private(set) var sessionOrder: [String] = []
+    private(set) var permissionOrder: [String] = []
 
     init() {}
 
@@ -23,6 +25,9 @@ final class SessionStore {
         switch message.payload {
         case .sessionStarted(let payload):
             guard let sessionId = message.sessionId else { return }
+            if sessions[sessionId] == nil {
+                sessionOrder.append(sessionId)
+            }
             let session = AgentSession(
                 sessionId: sessionId,
                 agent: message.agent,
@@ -46,9 +51,11 @@ final class SessionStore {
         case .sessionEnded:
             guard let sessionId = message.sessionId else { return }
             sessions.removeValue(forKey: sessionId)
+            sessionOrder.removeAll { $0 == sessionId }
             for (key, permission) in permissions {
                 if permission.sessionId == sessionId && permission.state == .pending {
                     permissions[key]?.state = .cancelled
+                    permissionOrder.removeAll { $0 == key }
                 }
             }
 
@@ -56,6 +63,7 @@ final class SessionStore {
             if permissions[payload.permissionId] != nil {
                 return
             }
+            permissionOrder.append(payload.permissionId)
             let request = PermissionRequest(
                 permissionId: payload.permissionId,
                 sessionId: message.sessionId ?? "",
@@ -87,6 +95,7 @@ final class SessionStore {
             request.state = .denied
         }
         permissions[id] = request
+        permissionOrder.removeAll { $0 == id }
         return request
     }
 
@@ -94,8 +103,10 @@ final class SessionStore {
         for (key, permission) in permissions {
             if permission.connectionID == connectionID && permission.state == .pending {
                 permissions[key]?.state = .expired
+                permissionOrder.removeAll { $0 == key }
             }
         }
         sessions = sessions.filter { $0.value.connectionID != connectionID }
+        sessionOrder = sessionOrder.filter { sessions[$0] != nil }
     }
 }

@@ -112,10 +112,9 @@ describe('OpenCode Adapter', () => {
       });
     });
 
-    let permissionAskedHandler: ((e: any) => void) | null = null;
     let adapter: ReturnType<typeof createAgentHUDAdapter>;
 
-    const mockContext = {
+    const mockInput = {
       client: {
         postSessionIdPermissionsPermissionId: async (params: any) => {
           assert.strictEqual(params.path.id, 'ses_123');
@@ -128,29 +127,24 @@ describe('OpenCode Adapter', () => {
           done();
           return true;
         }
-      },
-      app: {
-        event: (eventName: string, handler: any) => {
-          if (eventName === 'permission.asked') {
-            permissionAskedHandler = handler;
-          }
-        }
       }
     };
 
     server.listen(socketPath, () => {
-      adapter = createAgentHUDAdapter(mockContext, socketPath);
+      adapter = createAgentHUDAdapter(mockInput, socketPath);
 
       // Wait for handshake then trigger event
       setTimeout(() => {
-        assert.ok(permissionAskedHandler);
-        permissionAskedHandler!({
-          type: 'permission.asked',
-          properties: {
-            id: 'per_456',
-            sessionID: 'ses_123',
-            permission: 'bash',
-            metadata: { command: 'echo test' }
+        assert.ok(adapter.hooks.event);
+        adapter.hooks.event({
+          event: {
+            type: 'permission.asked',
+            properties: {
+              id: 'per_456',
+              sessionID: 'ses_123',
+              permission: 'bash',
+              metadata: { command: 'echo test' }
+            }
           }
         });
       }, 50);
@@ -191,27 +185,16 @@ describe('OpenCode Adapter', () => {
       });
     });
 
-    let sessionCreatedHandler: ((e: any) => void) | null = null;
-    let sessionIdleHandler: ((e: any) => void) | null = null;
     let adapter: ReturnType<typeof createAgentHUDAdapter>;
 
-    const mockContext = {
+    const mockInput = {
       client: {
         postSessionIdPermissionsPermissionId: async () => true
-      },
-      app: {
-        event: (eventName: string, handler: any) => {
-          if (eventName === 'session.created' || eventName === 'session.started') {
-            sessionCreatedHandler = handler;
-          } else if (eventName === 'session.idle') {
-            sessionIdleHandler = handler;
-          }
-        }
       }
     };
 
     server.listen(socketPath, () => {
-      adapter = createAgentHUDAdapter(mockContext, socketPath, {
+      adapter = createAgentHUDAdapter(mockInput, socketPath, {
         initialSessionId: 'ses_init_1',
         displayName: 'my-project',
         projectPath: '/tmp/my-project'
@@ -219,11 +202,84 @@ describe('OpenCode Adapter', () => {
 
       setTimeout(() => {
         assert.strictEqual(receivedSessionStarted, true, 'expected session.started message');
-        if (sessionIdleHandler) {
-          sessionIdleHandler({ properties: { sessionID: 'ses_init_1' } });
+        if (adapter.hooks.event) {
+          adapter.hooks.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_init_1' } } });
         }
         setTimeout(() => {
           assert.strictEqual(receivedSessionUpdatedIdle, true, 'expected session.updated idle');
+          adapter.shutdown();
+          done();
+        }, 50);
+      }, 50);
+    });
+  });
+
+  it('does not register non-session IDs (per_, msg_, part_, call_) as fake sessions', (t, done) => {
+    const startedSessions: string[] = [];
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started') {
+            startedSessions.push(msg.sessionId);
+          }
+        }
+      });
+    });
+
+    let adapter: ReturnType<typeof createAgentHUDAdapter>;
+
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true
+      }
+    };
+
+    server.listen(socketPath, () => {
+      adapter = createAgentHUDAdapter(mockInput, socketPath);
+
+      setTimeout(async () => {
+        if (adapter.hooks.event) {
+          // Fire event with sessionID ses_real, but item id per_123
+          await adapter.hooks.event({
+            event: {
+              type: 'permission.asked',
+              properties: { id: 'per_123', sessionID: 'ses_real', permission: 'bash' }
+            }
+          });
+
+          // Fire message event with item id msg_456 and sessionID ses_real
+          await adapter.hooks.event({
+            event: {
+              type: 'message.created',
+              properties: { id: 'msg_456', sessionID: 'ses_real' }
+            }
+          });
+
+          // Fire part event with item id part_789 and sessionID ses_real
+          await adapter.hooks.event({
+            event: {
+              type: 'part.created',
+              properties: { id: 'part_789', sessionID: 'ses_real' }
+            }
+          });
+        }
+
+        setTimeout(() => {
+          // Should ONLY have registered ses_real, NOT per_123, msg_456, or part_789
+          assert.deepStrictEqual(startedSessions, ['ses_real']);
           adapter.shutdown();
           done();
         }, 50);

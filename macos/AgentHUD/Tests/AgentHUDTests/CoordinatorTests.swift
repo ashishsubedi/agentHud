@@ -2,6 +2,11 @@ import Foundation
 import Testing
 @testable import AgentHUD
 
+@MainActor
+final class AlertCounter {
+    var taskComplete = 0
+}
+
 @Suite(.serialized)
 @MainActor
 struct CoordinatorTests {
@@ -10,6 +15,86 @@ struct CoordinatorTests {
             .appendingPathComponent("ahud-coord-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
+    }
+
+    private func makeCoordinator(_ counter: AlertCounter, in base: URL) throws -> (AgentHUDCoordinator, SessionStore, String) {
+        let socketPath = AppSupport.directoryURL(in: base).appendingPathComponent("agent-hud.sock").path
+        let store = SessionStore()
+        let alerts = AlertManager()
+        alerts.onTaskComplete = {
+            Task { @MainActor in counter.taskComplete += 1 }
+        }
+        let coordinator = AgentHUDCoordinator(socketPath: socketPath, store: store, alertManager: alerts)
+        try coordinator.start()
+        return (coordinator, store, socketPath)
+    }
+
+    private func send(_ msg: IPCMessage, via client: TestClient) throws {
+        client.send(line: String(decoding: try IPCMessage.encode(msg), as: UTF8.self))
+        _ = try client.readLine()
+    }
+
+    @Test func taskCompletionAlertsOnlyOnWorkingToIdle() async throws {
+        let base = try makeBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let counter = AlertCounter()
+        let (coordinator, store, socketPath) = try makeCoordinator(counter, in: base)
+        defer { coordinator.stop() }
+        let client = try TestClient.connect(to: socketPath)
+        defer { client.close() }
+
+        let start = IPCMessage(
+            version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses-1",
+            type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "proj"))
+        )
+        try send(start, via: client)
+
+        let working = IPCMessage(
+            version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "ses-1",
+            type: .sessionUpdated, payload: .sessionUpdated(SessionUpdatedPayload(status: "working", currentTool: "bash"))
+        )
+        try send(working, via: client)
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(store.sessions["ses-1"]?.status == .working)
+
+        let idle = IPCMessage(
+            version: 1, id: "m3", timestamp: Date(), agent: "opencode", sessionId: "ses-1",
+            type: .sessionUpdated, payload: .sessionUpdated(SessionUpdatedPayload(status: "idle", currentTool: nil))
+        )
+        try send(idle, via: client)
+        try send(idle, via: client)
+        try send(idle, via: client)
+
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(counter.taskComplete == 1)
+    }
+
+    @Test func idleToIdleNeverAlerts() async throws {
+        let base = try makeBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let counter = AlertCounter()
+        let (coordinator, _, socketPath) = try makeCoordinator(counter, in: base)
+        defer { coordinator.stop() }
+        let client = try TestClient.connect(to: socketPath)
+        defer { client.close() }
+
+        let start = IPCMessage(
+            version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses-1",
+            type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "proj"))
+        )
+        try send(start, via: client)
+        let idle = IPCMessage(
+            version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "ses-1",
+            type: .sessionUpdated, payload: .sessionUpdated(SessionUpdatedPayload(status: "idle", currentTool: nil))
+        )
+        try send(idle, via: client)
+        try send(idle, via: client)
+
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(counter.taskComplete == 0)
     }
 
     @Test func coordinatorWiresSocketServerToSessionStore() throws {

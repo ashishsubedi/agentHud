@@ -30,6 +30,7 @@ final class AgentHUDCoordinator {
             socketPath: resolvedPath,
             onMessage: { [store, notificationManager, alertManager] id, message in
                 Task { @MainActor in
+                    let wasWorking = message.sessionId.map { store.sessions[$0]?.status == .working } ?? false
                     let isNewPermission: Bool
                     if case .permissionRequested(let payload) = message.payload {
                         isNewPermission = store.permissions[payload.permissionId] == nil
@@ -38,6 +39,10 @@ final class AgentHUDCoordinator {
                     }
 
                     store.handleMessage(message, connectionID: id)
+
+                    if case .sessionUpdated(let payload) = message.payload, payload.status == "idle", wasWorking {
+                        alertManager.playTaskComplete()
+                    }
 
                     if case .permissionRequested(let payload) = message.payload, isNewPermission {
                         if let request = store.permissions[payload.permissionId] {
@@ -52,7 +57,6 @@ final class AgentHUDCoordinator {
                                 lastUpdated: Date()
                             )
                             notificationManager.postNotification(for: request, session: session)
-                            alertManager.playPermissionAlert()
                         }
                     }
                 }

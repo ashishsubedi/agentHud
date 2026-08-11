@@ -33,8 +33,8 @@ final class SocketServer: @unchecked Sendable {
     private let lock = NSLock()
     private var listenerFD: Int32 = -1
     private var connectionFDs: [ConnectionID: Int32] = [:]
-    private var connectionTasks: [ConnectionID: Task<Void, Never>] = [:]
-    private var acceptLoopTasks: [Task<Void, Never>] = []
+    private var connectionThreads: [ConnectionID: Thread] = [:]
+    private var acceptThread: Thread?
     private var nextConnectionID: ConnectionID = 0
     private var ownsSocketFile = false
     private var isStarted = false
@@ -91,11 +91,13 @@ final class SocketServer: @unchecked Sendable {
         isStarted = true
         lock.unlock()
 
-        let loop = Task.detached(priority: .userInitiated) { [weak self] in
+        let acceptThread = Thread { [weak self] in
             if let self { self.acceptLoop(fd) }
         }
+        acceptThread.name = "AgentHUD-accept"
+        acceptThread.start()
         lock.lock()
-        acceptLoopTasks.append(loop)
+        self.acceptThread = acceptThread
         lock.unlock()
         Logger.ipc.info("listening on \(self.socketPath, privacy: .public)")
     }
@@ -107,9 +109,9 @@ final class SocketServer: @unchecked Sendable {
         let listener = listenerFD
         listenerFD = -1
         let connections = connectionFDs
-        let tasks = Array(connectionTasks.values)
+        let threads = Array(connectionThreads.values)
         connectionFDs.removeAll()
-        connectionTasks.removeAll()
+        connectionThreads.removeAll()
         let owned = ownsSocketFile
         ownsSocketFile = false
         lock.unlock()
@@ -123,7 +125,7 @@ final class SocketServer: @unchecked Sendable {
             Darwin.close(fd)
         }
         if owned { unlink(socketPath) }
-        _ = tasks
+        _ = threads
     }
 
     // MARK: - Socket directory (reuses AppSupport 0700 helper)
@@ -219,12 +221,14 @@ final class SocketServer: @unchecked Sendable {
 
             onConnectionChange(.connected(id))
 
-let task = Task.detached(priority: .userInitiated) { [weak self] in
+let thread = Thread { [weak self] in
             if let self { self.connectionLoop(id, clientFD) }
         }
+            thread.name = "AgentHUD-conn-\(id)"
             lock.lock()
-            connectionTasks[id] = task
+            connectionThreads[id] = thread
             lock.unlock()
+            thread.start()
         }
     }
 
@@ -261,7 +265,7 @@ let task = Task.detached(priority: .userInitiated) { [weak self] in
         Darwin.close(fd)
         lock.lock()
         connectionFDs.removeValue(forKey: id)
-        connectionTasks.removeValue(forKey: id)
+        connectionThreads.removeValue(forKey: id)
         lock.unlock()
         onConnectionChange(.disconnected(id))
     }

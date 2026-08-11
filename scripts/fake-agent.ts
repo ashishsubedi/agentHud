@@ -92,6 +92,23 @@ function sendSessionStarted(): void {
   sendMessage(msg);
 }
 
+function sendSessionUpdated(): void {
+  const msg = {
+    version: 1,
+    id: crypto.randomUUID(),
+    type: 'session.updated',
+    timestamp: new Date().toISOString(),
+    agent: 'opencode',
+    sessionId,
+    payload: {
+      status: 'working',
+      currentTool: 'bash'
+    }
+  };
+  console.log('-> Sending session.updated (working, bash)');
+  sendMessage(msg);
+}
+
 function sendPermissionRequested(): void {
   const msg = {
     version: 1,
@@ -140,6 +157,7 @@ function handleMessage(rawLine: string): void {
       const askPermission = process.argv.includes('--permission');
       if (askPermission) {
         stage = 'permission';
+        sendSessionUpdated();
         sendPermissionRequested();
       } else {
         stage = 'ended';

@@ -14,17 +14,23 @@ struct AgentHUDApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("Agent HUD", systemImage: coordinator.store.statusIconName) {
-            HUDView(store: coordinator.store) { id, decision in
-                coordinator.resolvePermission(id: id, decision: decision)
-            }
+        Settings {
+            EmptyView()
         }
-        .menuBarExtraStyle(.window)
+        .commands {
+            CommandGroup(replacing: .appSettings) {}
+        }
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var coordinator: AgentHUDCoordinator?
+
+    private var statusItem: NSStatusItem?
+    private var popover: NSPopover?
+    private var floatPanel: NSPanel?
+    private var floatOnTop = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -40,10 +46,140 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             Logger.state.error("could not start coordinator: \(error, privacy: .public)")
         }
+        setupStatusItem()
+        observeStore()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         Logger.state.notice("application terminating")
         coordinator?.stop()
+    }
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = item
+
+        if let button = item.button {
+            button.image = NSImage(systemSymbolName: "shield", accessibilityDescription: "Agent HUD")
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        let hosting = NSHostingController(
+            rootView: HUDView(store: self.coordinator!.store) { id, decision in
+                self.coordinator?.resolvePermission(id: id, decision: decision)
+            }
+        )
+        popover.contentViewController = hosting
+        popover.contentSize = hosting.view.fittingSize
+        self.popover = popover
+    }
+
+    @objc private func statusItemClicked(_ sender: Any?) {
+        guard let button = statusItem?.button else { return }
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            showContextMenu(button)
+            return
+        }
+        if floatOnTop {
+            floatPanel?.orderOut(nil)
+            floatOnTop = false
+            return
+        }
+        if let popover, popover.isShown {
+            popover.performClose(nil)
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            popover?.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    private func showFloatPanel() {
+        if floatPanel == nil {
+            floatPanel = makeFloatPanel()
+        }
+        guard let panel = floatPanel, let button = statusItem?.button else { return }
+        let screenRect = button.window?.convertToScreen(button.bounds) ?? NSRect(x: 0, y: 0, width: 0, height: 0)
+        panel.setFrameOrigin(NSPoint(
+            x: screenRect.maxX - panel.frame.width,
+            y: screenRect.minY - panel.frame.height - 8
+        ))
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeFloatPanel() -> NSPanel {
+        let hosting = NSHostingController(
+            rootView: HUDView(store: self.coordinator!.store) { id, decision in
+                self.coordinator?.resolvePermission(id: id, decision: decision)
+            }
+        )
+        let panel = NSPanel(
+            contentRect: .zero,
+            styleMask: [.titled, .utilityWindow],
+            backing: .buffered,
+            defer: false
+        )
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.contentViewController = hosting
+        panel.setContentSize(hosting.view.fittingSize)
+        return panel
+    }
+
+    private func showContextMenu(_ button: NSButton) {
+        let menu = NSMenu()
+        let floatItem = NSMenuItem(
+            title: "Float Window on Top",
+            action: #selector(toggleFloatOnTop(_:)),
+            keyEquivalent: ""
+        )
+        floatItem.target = self
+        floatItem.state = floatOnTop ? .on : .off
+        menu.addItem(floatItem)
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "Quit", action: #selector(quitApp(_:)), keyEquivalent: "")
+        quitItem.target = self
+        menu.addItem(quitItem)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height), in: button)
+    }
+
+    @objc private func toggleFloatOnTop(_ sender: Any?) {
+        floatOnTop.toggle()
+        if floatOnTop {
+            popover?.performClose(nil)
+            showFloatPanel()
+        } else {
+            floatPanel?.orderOut(nil)
+        }
+    }
+
+    @objc private func quitApp(_ sender: Any?) {
+        NSApp.terminate(nil)
+    }
+
+    private func observeStore() {
+        guard let store = coordinator?.store else { return }
+        withObservationTracking {
+            _ = store.statusIconName
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.updateStatusImage()
+                self?.observeStore()
+            }
+        }
+        updateStatusImage()
+    }
+
+    private func updateStatusImage() {
+        guard let name = coordinator?.store.statusIconName else { return }
+        statusItem?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Agent HUD")
     }
 }

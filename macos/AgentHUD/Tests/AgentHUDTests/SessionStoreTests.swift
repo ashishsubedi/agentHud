@@ -4,6 +4,75 @@ import Testing
 
 @MainActor
 struct SessionStoreTests {
+    @Test func permissionOrderTracksArrivalAndPruning() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "ms1", timestamp: Date(), agent: "opencode", sessionId: "s1",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "a"))),
+            connectionID: 1
+        )
+        store.handleMessage(
+            IPCMessage(version: 1, id: "mp1", timestamp: Date(), agent: "opencode", sessionId: "s1",
+                       type: .permissionRequested,
+                       payload: .permissionRequested(PermissionRequestedPayload(
+                           permissionId: "p1", tool: "bash", description: "t", command: "c", workingDirectory: "/p"))),
+            connectionID: 1
+        )
+        store.handleMessage(
+            IPCMessage(version: 1, id: "mp2", timestamp: Date(), agent: "opencode", sessionId: "s1",
+                       type: .permissionRequested,
+                       payload: .permissionRequested(PermissionRequestedPayload(
+                           permissionId: "p2", tool: "bash", description: "t", command: "c", workingDirectory: "/p"))),
+            connectionID: 1
+        )
+        #expect(store.permissionOrder == ["p1", "p2"])
+
+        store.handleMessage(
+            IPCMessage(version: 1, id: "mr", timestamp: Date(), agent: "opencode", sessionId: "s1",
+                       type: .permissionResolve,
+                       payload: .permissionResolve(PermissionResolvePayload(permissionId: "p1", decision: .approve))),
+            connectionID: 1
+        )
+        #expect(store.permissionOrder == ["p2"])
+    }
+
+    @Test func sessionOrderTracksInsertionAndRemoval() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "s1",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "a"))),
+            connectionID: 1
+        )
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "s2",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "b"))),
+            connectionID: 1
+        )
+        #expect(store.sessionOrder == ["s1", "s2"])
+
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m3", timestamp: Date(), agent: "opencode", sessionId: "s1",
+                       type: .sessionEnded, payload: .sessionEnded),
+            connectionID: 1
+        )
+        #expect(store.sessionOrder == ["s2"])
+    }
+
+    @Test func sessionOrderPrunesOnConnectionDisconnect() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "s1",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "a"))),
+            connectionID: 7
+        )
+        store.handleConnectionDisconnected(connectionID: 7)
+        #expect(store.sessionOrder.isEmpty)
+    }
+
     @Test func sessionStartedCreatesSession() {
         let store = SessionStore()
         let msg = IPCMessage(

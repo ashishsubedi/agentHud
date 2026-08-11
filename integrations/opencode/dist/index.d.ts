@@ -1,5 +1,5 @@
 import { AgentHUDClient } from './client.js';
-export interface OpenCodePluginContext {
+export interface OpenCodePluginInput {
     client: {
         postSessionIdPermissionsPermissionId: (params: {
             path: {
@@ -11,8 +11,9 @@ export interface OpenCodePluginContext {
             };
         }) => Promise<boolean>;
     };
-    app: {
-        event: (eventName: string, handler: (event: Record<string, any>) => Promise<void> | void) => void;
+    directory?: string;
+    project?: {
+        name?: string;
     };
 }
 export interface AdapterOptions {
@@ -20,11 +21,31 @@ export interface AdapterOptions {
     displayName?: string;
     projectPath?: string;
 }
-export declare function createAgentHUDAdapter(context: OpenCodePluginContext, socketPath?: string, options?: AdapterOptions): {
+export declare function createAgentHUDAdapter(input: OpenCodePluginInput, socketPath?: string, options?: AdapterOptions): {
     hudClient: AgentHUDClient;
     shutdown: () => void;
+    hooks: {
+        event: ({ event }: {
+            event: Record<string, any>;
+        }) => Promise<void>;
+        'chat.message': (input: {
+            sessionID?: string;
+        }) => Promise<void>;
+        'tool.execute.before': (input: {
+            sessionID?: string;
+            tool?: string;
+        }) => Promise<void>;
+    };
 };
-export default function AgentHUDPlugin(context: OpenCodePluginContext): {
-    hudClient: AgentHUDClient;
-    shutdown: () => void;
+export default function AgentHUDPlugin(input: OpenCodePluginInput): {
+    event: ({ event }: {
+        event: Record<string, any>;
+    }) => Promise<void>;
+    'chat.message': (input: {
+        sessionID?: string;
+    }) => Promise<void>;
+    'tool.execute.before': (input: {
+        sessionID?: string;
+        tool?: string;
+    }) => Promise<void>;
 };
