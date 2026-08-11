@@ -69,9 +69,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         let hosting = NSHostingController(
-            rootView: HUDView(store: self.coordinator!.store) { id, decision in
-                self.coordinator?.resolvePermission(id: id, decision: decision)
-            }
+            rootView: HUDView(
+                store: self.coordinator!.store,
+                onResolve: { id, decision in
+                    self.coordinator?.resolvePermission(id: id, decision: decision)
+                },
+                onActivateSession: { [weak self] id in
+                    self?.coordinator?.activateSession(id: id)
+                }
+            )
         )
         popover.contentViewController = hosting
         popover.contentSize = hosting.view.fittingSize
@@ -113,9 +119,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeFloatPanel() -> NSPanel {
         let hosting = NSHostingController(
-            rootView: HUDView(store: self.coordinator!.store) { id, decision in
-                self.coordinator?.resolvePermission(id: id, decision: decision)
-            }
+            rootView: HUDView(
+                store: self.coordinator!.store,
+                onResolve: { id, decision in
+                    self.coordinator?.resolvePermission(id: id, decision: decision)
+                },
+                onActivateSession: { [weak self] id in
+                    self?.coordinator?.activateSession(id: id)
+                }
+            )
         )
         let panel = NSPanel(
             contentRect: .zero,

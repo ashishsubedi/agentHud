@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 @MainActor
 final class AgentHUDCoordinator {
@@ -6,16 +7,19 @@ final class AgentHUDCoordinator {
     let notificationManager: NotificationManager
     let alertManager: AlertManager
     private var socketServer: SocketServer?
+    private let activationService: SessionActivationService
 
     init(
         socketPath: String? = nil,
         store: SessionStore = SessionStore(),
         notificationManager: NotificationManager = NotificationManager(),
-        alertManager: AlertManager = AlertManager()
+        alertManager: AlertManager = AlertManager(),
+        activationService: SessionActivationService = NSRunningApplicationActivationService()
     ) {
         self.store = store
         self.notificationManager = notificationManager
         self.alertManager = alertManager
+        self.activationService = activationService
 
         let resolvedPath: String
         if let socketPath {
@@ -104,5 +108,15 @@ final class AgentHUDCoordinator {
 
         socketServer?.send(connectionID: request.connectionID, message: resolveMessage)
         notificationManager.removeNotification(permissionId: request.permissionId)
+    }
+
+
+    func activateSession(id: String) {
+        guard let session = store.sessions[id] else { return }
+        do {
+            try activationService.activate(session: session)
+        } catch {
+            Logger.activation.error("Session activation failed: \(error, privacy: .public)")
+        }
     }
 }

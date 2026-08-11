@@ -3,6 +3,7 @@ import SwiftUI
 struct HUDView: View {
     let store: SessionStore
     var onResolve: ((String, PermissionDecision) -> Void)? = nil
+    var onActivateSession: ((String) -> Void)? = nil
 
     private var pendingPermissions: [PermissionRequest] {
         store.permissionOrder.compactMap { store.permissions[$0] }.filter { $0.state == .pending }
@@ -34,7 +35,13 @@ struct HUDView: View {
                             PermissionView(
                                 request: request,
                                 sessionDisplayName: session?.displayName ?? request.sessionId,
-                                projectPath: session?.projectPath
+                                projectPath: session?.projectPath,
+                                isActivatable: session?.activationContext != nil,
+                                onActivate: {
+                                    if let onActivateSession {
+                                        onActivateSession(request.sessionId)
+                                    }
+                                }
                             ) { decision in
                                 if let onResolve {
                                     onResolve(request.permissionId, decision)
@@ -56,7 +63,12 @@ struct HUDView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 8)
                 } else {
-                    SessionListView(sessions: orderedSessions)
+                    SessionListView(
+                        sessions: orderedSessions,
+                        onActivate: onActivateSession.map { activate in
+                            { session in activate(session.sessionId) }
+                        }
+                    )
                 }
             }
             .padding(16)

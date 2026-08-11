@@ -13,10 +13,12 @@ describe('OpenCode Adapter', () => {
   let tmpDir: string;
   let socketPath: string;
   let server: net.Server | null = null;
+  const prevTermProgram = process.env.TERM_PROGRAM;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahud-adapter-test-'));
     socketPath = path.join(tmpDir, 'agent-hud.sock');
+    delete process.env.TERM_PROGRAM;
   });
 
   afterEach(() => {
@@ -26,6 +28,11 @@ describe('OpenCode Adapter', () => {
     }
     if (fs.existsSync(tmpDir)) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+    if (prevTermProgram === undefined) {
+      delete process.env.TERM_PROGRAM;
+    } else {
+      process.env.TERM_PROGRAM = prevTermProgram;
     }
   });
 
@@ -212,6 +219,61 @@ describe('OpenCode Adapter', () => {
           done();
         }, 50);
       }, 50);
+    });
+  });
+
+  it('includes activation context in session.started when a terminal app is detectable', (t, done) => {
+    process.env.TERM_PROGRAM = 'Ghostty';
+
+    const ps = spawnSync('ps', ['-axo', 'pid=,comm='], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const ghosttyPid = ps.stdout
+      .toString('utf8')
+      .split('\n')
+      .map((l) => l.trim().match(/^(\d+)\s+(.+)$/))
+      .find((m) => m && /Ghostty/i.test(m[2]) && m[2].includes('/Applications/Ghostty.app'));
+    if (!ghosttyPid) {
+      t.skip('no Ghostty process running');
+      done();
+      return;
+    }
+
+    let activationContext: { application?: string; pid?: number } | null = null;
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started') {
+            activationContext = msg.payload.activationContext ?? null;
+          }
+        }
+      });
+    });
+
+    let adapter: ReturnType<typeof createAgentHUDAdapter>;
+    const mockInput = {
+      client: { postSessionIdPermissionsPermissionId: async () => true }
+    };
+
+    server.listen(socketPath, () => {
+      adapter = createAgentHUDAdapter(mockInput, socketPath, { initialSessionId: 'ses_act_1' });
+      setTimeout(() => {
+        adapter.shutdown();
+        assert.strictEqual(activationContext?.application, 'Ghostty');
+        assert.ok(typeof activationContext?.pid === 'number' && activationContext!.pid! > 0);
+        done();
+      }, 100);
     });
   });
 

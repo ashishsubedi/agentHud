@@ -11,6 +11,22 @@ function getGitBranch(projectPath) {
     const branch = result.stdout.toString('utf8').trim();
     return branch || undefined;
 }
+function getActivationContext() {
+    const application = process.env.TERM_PROGRAM;
+    if (!application)
+        return undefined;
+    const result = spawnSync('ps', ['-axo', 'pid=,comm='], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 });
+    if (result.status !== 0)
+        return undefined;
+    const match = result.stdout
+        .toString('utf8')
+        .split('\n')
+        .map((line) => line.trim().match(/^(\d+)\s+(.+)$/))
+        .find((m) => m && /Ghostty/i.test(m[2]) && m[2].includes('/Applications/Ghostty.app'));
+    if (!match)
+        return undefined;
+    return { application, pid: Number(match[1]) };
+}
 function extractSessionId(event) {
     if (!event)
         return undefined;
@@ -40,6 +56,7 @@ function extractSessionId(event) {
 export function createAgentHUDAdapter(input, socketPath, options) {
     const activeSessions = new Set();
     const subagentSessions = new Set();
+    const activationContext = getActivationContext();
     const projectPath = options?.projectPath || input.directory || process.cwd();
     const displayName = options?.displayName || input.project?.name || path.basename(projectPath) || 'opencode';
     const hudClient = new AgentHUDClient({
@@ -49,7 +66,7 @@ export function createAgentHUDAdapter(input, socketPath, options) {
                 registerSession(options.initialSessionId);
             }
             for (const sid of activeSessions) {
-                hudClient.sendSessionStarted(sid, projectPath, displayName, getGitBranch(projectPath));
+                hudClient.sendSessionStarted(sid, projectPath, displayName, getGitBranch(projectPath), activationContext);
             }
         },
         onPermissionResolve: async (sessionId, permissionId, decision) => {
@@ -74,7 +91,7 @@ export function createAgentHUDAdapter(input, socketPath, options) {
             return;
         activeSessions.add(sessionId);
         if (hudClient.connected) {
-            hudClient.sendSessionStarted(sessionId, projectPath, displayName, getGitBranch(projectPath));
+            hudClient.sendSessionStarted(sessionId, projectPath, displayName, getGitBranch(projectPath), activationContext);
         }
     }
     hudClient.connect();

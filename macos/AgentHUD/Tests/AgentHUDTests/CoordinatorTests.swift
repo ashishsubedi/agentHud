@@ -10,6 +10,12 @@ final class AlertCounter {
 @Suite(.serialized)
 @MainActor
 struct CoordinatorTests {
+    final class MockActivationService: SessionActivationService {
+        var activated: [String] = []
+        func activate(session: AgentSession) throws {
+            activated.append(session.sessionId)
+        }
+    }
     private func makeBase() throws -> URL {
         let base = FileManager.default.temporaryDirectory
             .appendingPathComponent("ahud-coord-\(UUID().uuidString.prefix(8))")
@@ -32,6 +38,41 @@ struct CoordinatorTests {
     private func send(_ msg: IPCMessage, via client: TestClient) throws {
         client.send(line: String(decoding: try IPCMessage.encode(msg), as: UTF8.self))
         _ = try client.readLine()
+    }
+
+    @Test func coordinatorActivateSessionRoutesToService() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses-1",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(
+                           projectPath: "/p", displayName: "proj",
+                           activationContext: SessionActivationContext(application: "Ghostty", pid: 36528)))),
+            connectionID: 1
+        )
+        let mock = MockActivationService()
+        let coordinator = AgentHUDCoordinator(store: store, activationService: mock)
+
+        coordinator.activateSession(id: "ses-1")
+        #expect(mock.activated == ["ses-1"])
+
+        coordinator.activateSession(id: "ses-missing")
+        #expect(mock.activated == ["ses-1"])
+    }
+
+    @Test func coordinatorActivateSessionWithoutContextStillInvokesService() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses-1",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "proj"))),
+            connectionID: 1
+        )
+        let mock = MockActivationService()
+        let coordinator = AgentHUDCoordinator(store: store, activationService: mock)
+
+        coordinator.activateSession(id: "ses-1")
+        #expect(mock.activated == ["ses-1"])
     }
 
     @Test func taskCompletionAlertsOnlyOnWorkingToIdle() async throws {

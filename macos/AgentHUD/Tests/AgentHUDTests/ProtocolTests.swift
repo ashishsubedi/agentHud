@@ -109,6 +109,16 @@ struct ProtocolTests {
         }
         #expect(payload.displayName == "my-project")
         #expect(payload.branch == "feature/notifications")
+        #expect(payload.activationContext == nil)
+    }
+
+    @Test func fixtureSessionStartedActivationContextFields() throws {
+        let message = try IPCMessage.decode(try Self.fixture("session.started.activation"))
+        guard case .sessionStarted(let payload) = message.payload else {
+            Issue.record("expected session.started payload"); return
+        }
+        #expect(payload.activationContext?.application == "Ghostty")
+        #expect(payload.activationContext?.pid == 12345)
     }
 
     @Test func fixturePermissionRequestedPayloadFields() throws {

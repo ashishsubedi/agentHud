@@ -107,7 +107,8 @@ export class AgentHUDClient {
     sessionId: string,
     projectPath: string,
     displayName: string,
-    branch?: string
+    branch?: string,
+    activationContext?: { application: string; pid: number }
   ): boolean {
     return this.send({
       version: 1,
@@ -116,7 +117,7 @@ export class AgentHUDClient {
       timestamp: new Date().toISOString(),
       agent: 'opencode',
       sessionId,
-      payload: { projectPath, displayName, branch }
+      payload: { projectPath, displayName, branch, activationContext }
     });
   }
 

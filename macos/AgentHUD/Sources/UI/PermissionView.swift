@@ -4,12 +4,14 @@ struct PermissionView: View {
     let request: PermissionRequest
     var sessionDisplayName: String? = nil
     var projectPath: String? = nil
+    var isActivatable: Bool = false
+    var onActivate: (() -> Void)? = nil
     var onResolve: ((PermissionDecision) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let sessionDisplayName, !sessionDisplayName.isEmpty {
-                HStack(spacing: 6) {
+                let header = HStack(spacing: 6) {
                     Circle()
                         .fill(Color.green)
                         .frame(width: 8, height: 8)
@@ -24,6 +26,19 @@ struct PermissionView: View {
                     }
                 }
                 .padding(.bottom, 2)
+
+                if isActivatable, let onActivate {
+                    Button {
+                        onActivate()
+                    } label: {
+                        header
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open \(sessionDisplayName) session")
+                } else {
+                    header
+                }
             }
 
             HStack {

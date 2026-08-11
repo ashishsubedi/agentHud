@@ -45,6 +45,7 @@ struct SessionStartedPayload: Codable, Equatable, Sendable {
     var projectPath: String?
     var displayName: String
     var branch: String?
+    var activationContext: SessionActivationContext?
 }
 
 struct SessionUpdatedPayload: Codable, Equatable, Sendable {

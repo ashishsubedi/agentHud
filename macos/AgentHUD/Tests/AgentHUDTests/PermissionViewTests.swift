@@ -16,9 +16,9 @@ struct PermissionViewTests {
             connectionID: 1
         )
         var resolvedDecision: PermissionDecision?
-        let view = PermissionView(request: request) { decision in
+        let view = PermissionView(request: request, onResolve: { decision in
             resolvedDecision = decision
-        }
+        })
         #expect(view.request.permissionId == "per_123")
         #expect(view.request.tool == "bash")
         #expect(resolvedDecision == nil)

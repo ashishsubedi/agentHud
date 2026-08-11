@@ -37,7 +37,8 @@ final class SessionStore {
                 status: .idle,
                 currentTool: nil,
                 connectionID: connectionID,
-                lastUpdated: message.timestamp
+                lastUpdated: message.timestamp,
+                activationContext: payload.activationContext
             )
             sessions[sessionId] = session
 

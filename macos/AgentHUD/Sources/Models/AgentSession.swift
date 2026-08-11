@@ -5,6 +5,16 @@ public enum SessionStatus: String, Codable, Sendable, Equatable {
     case working
 }
 
+public struct SessionActivationContext: Codable, Equatable, Sendable {
+    public var application: String?
+    public var pid: Int32?
+
+    public init(application: String? = nil, pid: Int32? = nil) {
+        self.application = application
+        self.pid = pid
+    }
+}
+
 public struct AgentSession: Identifiable, Sendable, Equatable {
     public var id: String { sessionId }
     public let sessionId: String
@@ -16,6 +26,7 @@ public struct AgentSession: Identifiable, Sendable, Equatable {
     public var currentTool: String?
     public let connectionID: Int
     public var lastUpdated: Date
+    public var activationContext: SessionActivationContext?
 
     public init(
         sessionId: String,
@@ -26,7 +37,8 @@ public struct AgentSession: Identifiable, Sendable, Equatable {
         status: SessionStatus = .idle,
         currentTool: String? = nil,
         connectionID: Int,
-        lastUpdated: Date = Date()
+        lastUpdated: Date = Date(),
+        activationContext: SessionActivationContext? = nil
     ) {
         self.sessionId = sessionId
         self.agent = agent
@@ -37,5 +49,6 @@ public struct AgentSession: Identifiable, Sendable, Equatable {
         self.currentTool = currentTool
         self.connectionID = connectionID
         self.lastUpdated = lastUpdated
+        self.activationContext = activationContext
     }
 }

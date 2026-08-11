@@ -24,10 +24,16 @@ export interface AckPayload {
   error?: string;
 }
 
+export interface SessionActivationContext {
+  application: string;
+  pid: number;
+}
+
 export interface SessionStartedPayload {
   projectPath: string;
   displayName: string;
   branch?: string;
+  activationContext?: SessionActivationContext;
 }
 
 export interface SessionUpdatedPayload {
