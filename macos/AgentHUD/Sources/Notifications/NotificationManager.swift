@@ -38,9 +38,14 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @un
     }
 
     var onResolve: ((_ permissionId: String, _ decision: PermissionDecision) -> Void)?
+    var onOpen: ((_ permissionId: String) -> Void)?
 
-    init(onResolve: ((_ permissionId: String, _ decision: PermissionDecision) -> Void)? = nil) {
+    init(
+        onResolve: ((_ permissionId: String, _ decision: PermissionDecision) -> Void)? = nil,
+        onOpen: ((_ permissionId: String) -> Void)? = nil
+    ) {
         self.onResolve = onResolve
+        self.onOpen = onOpen
         super.init()
     }
 
@@ -93,15 +98,21 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @un
 
     // MARK: - UNUserNotificationCenterDelegate
 
+    func handle(actionIdentifier: String, permissionId: String) {
+        if let decision = Self.decision(forActionIdentifier: actionIdentifier) {
+            onResolve?(permissionId, decision)
+        } else if actionIdentifier == UNNotificationDefaultActionIdentifier {
+            onOpen?(permissionId)
+        }
+    }
+
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let permissionId = response.notification.request.identifier
-        if let decision = Self.decision(forActionIdentifier: response.actionIdentifier) {
-            onResolve?(permissionId, decision)
-        }
+        handle(actionIdentifier: response.actionIdentifier, permissionId: permissionId)
         completionHandler()
     }
 

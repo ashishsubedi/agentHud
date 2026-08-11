@@ -4,6 +4,32 @@ struct HUDView: View {
     let store: SessionStore
     var onResolve: ((String, PermissionDecision) -> Void)? = nil
     var onActivateSession: ((String) -> Void)? = nil
+    var onHeightChange: ((CGFloat) -> Void)? = nil
+
+    @State private var contentHeight: CGFloat = minHeight
+
+    static let hudWidth: CGFloat = 360
+    static let minHeight: CGFloat = 320
+    static let maxHeight: CGFloat = max(minHeight, (NSScreen.main?.visibleFrame.height ?? 900) / 2)
+
+    static func clampedSize(idealHeight: CGFloat) -> CGSize {
+        CGSize(
+            width: hudWidth,
+            height: min(max(idealHeight, minHeight), maxHeight)
+        )
+    }
+
+    static func nextHeight(current: CGFloat, contentHeight: CGFloat) -> CGFloat? {
+        let clamped = clampedSize(idealHeight: contentHeight).height
+        return clamped == current ? nil : clamped
+    }
+
+    private struct ContentHeightKey: PreferenceKey {
+        static var defaultValue: CGFloat { 0 }
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+            value = max(value, nextValue())
+        }
+    }
 
     private var pendingPermissions: [PermissionRequest] {
         store.permissionOrder.compactMap { store.permissions[$0] }.filter { $0.state == .pending }
@@ -72,8 +98,18 @@ struct HUDView: View {
                 }
             }
             .padding(16)
-            .frame(width: 320)
+            .frame(width: Self.hudWidth)
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: ContentHeightKey.self, value: geo.size.height)
+                }
+            )
         }
-        .frame(maxHeight: 480)
+        .onPreferenceChange(ContentHeightKey.self) { height in
+            guard let next = Self.nextHeight(current: contentHeight, contentHeight: height) else { return }
+            contentHeight = next
+            onHeightChange?(next)
+        }
+        .frame(width: Self.hudWidth, height: contentHeight)
     }
 }

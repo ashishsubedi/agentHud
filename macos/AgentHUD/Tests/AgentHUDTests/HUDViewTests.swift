@@ -12,6 +12,42 @@ struct HUDViewTests {
         #expect(view.store.permissions.isEmpty)
     }
 
+    @Test func hudViewStretchesToHalfScreenThenScrolls() {
+        let expected = max(HUDView.minHeight, (NSScreen.main?.visibleFrame.height ?? 900) / 2)
+        #expect(HUDView.maxHeight == expected)
+        #expect(HUDView.maxHeight >= HUDView.minHeight)
+        #expect(HUDView.hudWidth == 360)
+    }
+
+    @Test func hudViewSizeClampsToContentWithBounds() {
+        let small = HUDView.clampedSize(idealHeight: 100)
+        #expect(small.height == HUDView.minHeight)
+        #expect(small.width == HUDView.hudWidth)
+
+        let middle = HUDView.clampedSize(idealHeight: HUDView.maxHeight - 50)
+        #expect(middle.height == HUDView.maxHeight - 50)
+
+        let large = HUDView.clampedSize(idealHeight: HUDView.maxHeight * 3)
+        #expect(large.height == HUDView.maxHeight)
+    }
+
+    @Test func hudHeightGrowsWithContentUpToMaxThenScrolls() {
+        let compact = HUDView.nextHeight(current: 0, contentHeight: 100)
+        #expect(compact == HUDView.minHeight)
+
+        let oneIdleAgent = HUDView.nextHeight(current: 0, contentHeight: 180)
+        #expect(oneIdleAgent == HUDView.minHeight)
+
+        let twoNotifications = HUDView.nextHeight(current: 320, contentHeight: HUDView.maxHeight - 40)
+        #expect(twoNotifications == HUDView.maxHeight - 40)
+
+        let overflowing = HUDView.nextHeight(current: HUDView.maxHeight - 40, contentHeight: HUDView.maxHeight * 4)
+        #expect(overflowing == HUDView.maxHeight)
+
+        let unchanged = HUDView.nextHeight(current: 400, contentHeight: 400)
+        #expect(unchanged == nil)
+    }
+
     @Test func sessionListKeepsInsertionOrderEvenWithPendingPermissions() {
         let store = SessionStore()
         store.handleMessage(

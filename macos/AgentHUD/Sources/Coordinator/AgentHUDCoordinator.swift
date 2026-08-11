@@ -8,6 +8,7 @@ final class AgentHUDCoordinator {
     let alertManager: AlertManager
     private var socketServer: SocketServer?
     private let activationService: SessionActivationService
+    var onOpenHUD: (() -> Void)?
 
     init(
         socketPath: String? = nil,
@@ -79,6 +80,11 @@ final class AgentHUDCoordinator {
                 self?.resolvePermission(id: permissionId, decision: decision)
             }
         }
+        self.notificationManager.onOpen = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.onOpenHUD?()
+            }
+        }
     }
 
     func start() throws {
@@ -109,7 +115,6 @@ final class AgentHUDCoordinator {
         socketServer?.send(connectionID: request.connectionID, message: resolveMessage)
         notificationManager.removeNotification(permissionId: request.permissionId)
     }
-
 
     func activateSession(id: String) {
         guard let session = store.sessions[id] else { return }

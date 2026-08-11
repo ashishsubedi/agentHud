@@ -69,19 +69,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         let hosting = NSHostingController(
-            rootView: HUDView(
-                store: self.coordinator!.store,
-                onResolve: { id, decision in
-                    self.coordinator?.resolvePermission(id: id, decision: decision)
-                },
-                onActivateSession: { [weak self] id in
-                    self?.coordinator?.activateSession(id: id)
-                }
-            )
+            rootView: HUDView(store: self.coordinator!.store) { id, decision in
+                self.coordinator?.resolvePermission(id: id, decision: decision)
+            } onActivateSession: { [weak self] id in
+                self?.coordinator?.activateSession(id: id)
+            } onHeightChange: { [weak self] height in
+                self?.setHUDHeight(height)
+            }
         )
         popover.contentViewController = hosting
-        popover.contentSize = hosting.view.fittingSize
+        popover.contentSize = HUDView.clampedSize(idealHeight: HUDView.minHeight)
         self.popover = popover
+
+        coordinator?.onOpenHUD = { [weak self] in
+            self?.showHUD()
+        }
+    }
+
+    private func showHUD() {
+        guard let button = statusItem?.button else { return }
+        if floatOnTop {
+            showFloatPanel()
+            return
+        }
+        if let popover, !popover.isShown {
+            NSApp.activate(ignoringOtherApps: true)
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
     }
 
     @objc private func statusItemClicked(_ sender: Any?) {
@@ -119,15 +133,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeFloatPanel() -> NSPanel {
         let hosting = NSHostingController(
-            rootView: HUDView(
-                store: self.coordinator!.store,
-                onResolve: { id, decision in
-                    self.coordinator?.resolvePermission(id: id, decision: decision)
-                },
-                onActivateSession: { [weak self] id in
-                    self?.coordinator?.activateSession(id: id)
-                }
-            )
+            rootView: HUDView(store: self.coordinator!.store) { id, decision in
+                self.coordinator?.resolvePermission(id: id, decision: decision)
+            } onActivateSession: { [weak self] id in
+                self?.coordinator?.activateSession(id: id)
+            }
         )
         let panel = NSPanel(
             contentRect: .zero,
@@ -142,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.contentViewController = hosting
-        panel.setContentSize(hosting.view.fittingSize)
+        panel.setContentSize(HUDView.clampedSize(idealHeight: hosting.view.fittingSize.height))
         return panel
     }
 
@@ -188,6 +198,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         updateStatusImage()
+    }
+
+    private func setHUDHeight(_ height: CGFloat) {
+        popover?.contentSize = NSSize(width: HUDView.hudWidth, height: height)
+        floatPanel?.setContentSize(NSSize(width: HUDView.hudWidth, height: height))
+        floatPanel?.layoutIfNeeded()
     }
 
     private func updateStatusImage() {
