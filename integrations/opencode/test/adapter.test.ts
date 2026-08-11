@@ -7,8 +7,9 @@ import * as fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { parseMessage, encodeMessage } from '../dist/protocol.js';
 import { AgentHUDClient } from '../dist/client.js';
-import { createAgentHUDAdapter } from '../dist/index.js';
-import { appNameFromComm, findTerminalAncestor, detectActivationContext } from '../dist/index.js';
+import { createAgentHUDAdapter } from '../dist/adapter.js';
+import { appNameFromComm, findTerminalAncestor, detectActivationContext } from '../dist/activation.js';
+import * as pluginMod from '../dist/index.js';
 
 describe('OpenCode Adapter', () => {
   let tmpDir: string;
@@ -46,6 +47,13 @@ describe('OpenCode Adapter', () => {
     const encoded = encodeMessage(parsed!);
     assert.ok(encoded.endsWith('\n'));
     assert.ok(encoded.includes('"version":1'));
+  });
+
+  describe('plugin entry exports (opencode loader boundary)', () => {
+    it('exports only the plugin factory so opencode does not call helpers as plugins', () => {
+      assert.deepStrictEqual(Object.keys(pluginMod).sort(), ['default']);
+      assert.strictEqual(typeof pluginMod.default, 'function');
+    });
   });
 
   it('connects to mock HUD socket and completes handshake', (t, done) => {
@@ -228,6 +236,18 @@ describe('OpenCode Adapter', () => {
     const expected = findTerminalAncestor(ps.stdout.toString('utf8'), process.pid);
     const actual = detectActivationContext();
     assert.deepStrictEqual(actual, expected);
+  });
+
+  it('does not throw when comm is not a string', () => {
+    assert.strictEqual(appNameFromComm(undefined as any), undefined);
+    assert.strictEqual(appNameFromComm(42 as any), undefined);
+    assert.strictEqual(appNameFromComm('' as any), undefined);
+  });
+
+  it('findTerminalAncestor handles undefined, null, or non-string psLines without throwing', () => {
+    assert.strictEqual(findTerminalAncestor(undefined as any, 100), undefined);
+    assert.strictEqual(findTerminalAncestor(null as any, 100), undefined);
+    assert.strictEqual(findTerminalAncestor(42 as any, 100), undefined);
   });
 
   it('derives the app name from an executable path inside a .app bundle', () => {
