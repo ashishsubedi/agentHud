@@ -1,6 +1,6 @@
 # Agent HUD — V1 Final Implementation Plan
 
-> **Status:** ALL MILESTONES COMPLETE (M0-M8). Agent HUD V1 implementation & test suite complete (2026-08-11).
+> **Status:** M0-M8 complete. Milestone 9 planned (Session context, active session list & audio/notification alerts). Ready for M9 TDD implementation.
 > **Version:** V1
 > **Target:** macOS 14+ / OpenCode
 > **Primary goal:** Native macOS permission approval for OpenCode without controlling Ghostty or replacing the terminal workflow.
@@ -2307,3 +2307,30 @@ No cloud service.
 No command execution by Agent HUD.
 
 Just a small native macOS companion that turns CLI-agent interruptions into a clean OS-level interaction.
+
+---
+
+# 57. Milestone 9 — Session Context, Active Session Visibility & Audio/Notification Alerts
+
+> **Status: PLANNED (2026-08-11).** Requirements defined. Ready for TDD implementation.
+
+Requirements to fulfill:
+
+1. **Immediate Session Registration (OpenCode Plugin Adapter):**
+   - OpenCode adapter plugin MUST send `session.started` immediately upon initialization when OpenCode starts or loads a workspace (so running sessions appear in Agent HUD even before any permissions are asked).
+   - `[ ]` OpenCode adapter sends `session.started` on plugin startup
+   - `[ ]` OpenCode adapter updates session status (`.working` / `.idle`) on prompt activity
+
+2. **Session Context on Permission Cards:**
+   - `PermissionView` MUST render a session badge at the top displaying `session.displayName` and `session.projectPath` so it is immediately clear which session/project is asking for permission.
+   - `[ ]` Permission card displays session display name and project path header
+
+3. **Complete Active & Idle Sessions List:**
+   - `HUDView` MUST render all connected sessions in a dedicated section (showing green indicator for `.working` and gray indicator for `.idle`).
+   - `[ ]` HUD renders complete list of all connected sessions (both working and idle)
+
+4. **Permission Request Notifications & Audio Chime:**
+   - `AgentHUDCoordinator` / `NotificationManager` MUST post a macOS notification titled `OpenCode · [project-name]` upon receiving a `permission.requested` event.
+   - `AgentHUDCoordinator` MUST trigger an alert chime (`NSSound.beep()`) and set the menu bar icon to attention state (`🛡️!`) upon permission request.
+   - `[ ]` Permission request triggers macOS notification banner and audio chime
+
