@@ -76,6 +76,23 @@ for DIR in "${HOME}/.config/opencode/plugins/agent-hud" "${HOME}/.opencode/plugi
   cp -r "${REPO_DIR}/integrations/opencode/"* "${DIR}/"
 done
 
+OPENCODE_CONFIG="${HOME}/.config/opencode/opencode.json"
+if [ -f "${OPENCODE_CONFIG}" ]; then
+  if ! grep -q "agent-hud" "${OPENCODE_CONFIG}"; then
+    echo "==> Registering agent-hud in ${OPENCODE_CONFIG}..."
+    node -e '
+      const fs = require("fs");
+      const path = process.argv[1];
+      const cfg = JSON.parse(fs.readFileSync(path, "utf8"));
+      cfg.plugin = cfg.plugin || [];
+      if (!cfg.plugin.includes("./plugins/agent-hud/dist/index.js")) {
+        cfg.plugin.unshift("./plugins/agent-hud/dist/index.js");
+      }
+      fs.writeFileSync(path, JSON.stringify(cfg, null, 2));
+    ' "${OPENCODE_CONFIG}"
+  fi
+fi
+
 # 6. Diagnostics & Verification
 echo ""
 echo "========================================================"
