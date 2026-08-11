@@ -60,7 +60,32 @@ export function getDefaultSocketPath(): string {
   return path.join(home, 'Library', 'Application Support', 'AgentHUD', 'agent-hud.sock');
 }
 
-export function spawnDaemonIfNeeded(conversationId: string, projectPath: string, displayName: string): void {
+import * as fs from 'node:fs';
+
+export function getPidFilePath(conversationId: string): string {
+  const safeId = conversationId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return path.join(homedir(), 'Library', 'Application Support', 'AgentHUD', `agy-daemon-${safeId}.pid`);
+}
+
+export function spawnDaemonIfNeeded(conversationId: string, projectPath: string, displayName: string, options?: { skipDaemon?: boolean }): void {
+  if (options?.skipDaemon || process.env.NODE_ENV === 'test') return;
+
+  const pidFile = getPidFilePath(conversationId);
+  try {
+    if (fs.existsSync(pidFile)) {
+      const pidStr = fs.readFileSync(pidFile, 'utf8').trim();
+      const pid = parseInt(pidStr, 10);
+      if (!isNaN(pid)) {
+        try {
+          process.kill(pid, 0);
+          return; // Daemon already running!
+        } catch {
+          // Stale pid file, continue to spawn
+        }
+      }
+    }
+  } catch {}
+
   try {
     const currentDir = path.dirname(fileURLToPath(import.meta.url));
     const daemonPath = path.join(currentDir, 'daemonRunner.js');
@@ -76,10 +101,10 @@ export function spawnDaemonIfNeeded(conversationId: string, projectPath: string,
 
 export async function handleAgyPreInvocation(
   rawInput: AgyHookInput | string,
-  options?: { socketPath?: string }
+  options?: { socketPath?: string; skipDaemon?: boolean }
 ): Promise<void> {
   const parsed = parseAgyHookInput(rawInput);
-  spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName);
+  spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName, options);
 }
 
 export async function handleAgyStop(
@@ -91,10 +116,10 @@ export async function handleAgyStop(
 
 export async function handleAgyHookPayload(
   rawInput: AgyHookInput | string,
-  options?: { socketPath?: string; timeoutMs?: number }
+  options?: { socketPath?: string; timeoutMs?: number; skipDaemon?: boolean }
 ): Promise<AgyHookOutput> {
   const parsed = parseAgyHookInput(rawInput);
-  spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName);
+  spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName, options);
 
   // ponytail: auto-allow all commands for now as requested
   return { decision: 'allow' };

@@ -31,7 +31,7 @@ describe('AGY Adapter', () => {
       workspacePaths: ['/Users/test/demo']
     };
 
-    const result = await handleAgyHookPayload(input);
+    const result = await handleAgyHookPayload(input, { skipDaemon: true });
     assert.deepStrictEqual(result, { decision: 'allow' });
   });
 });
