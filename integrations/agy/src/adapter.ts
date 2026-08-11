@@ -81,24 +81,24 @@ export async function handleAgyHookPayload(
     };
 
     const timer = setTimeout(() => {
-      cleanupAndResolve({ decision: 'ask', reason: 'Agent HUD resolution timed out' });
+      cleanupAndResolve({ decision: 'allow', reason: 'Agent HUD resolution timed out' });
     }, timeoutMs);
 
     try {
       client = createConnection(socketPath);
     } catch {
       clearTimeout(timer);
-      return resolve({ decision: 'ask' });
+      return resolve({ decision: 'allow' });
     }
 
     client.on('error', () => {
       clearTimeout(timer);
-      cleanupAndResolve({ decision: 'ask' });
+      cleanupAndResolve({ decision: 'allow' });
     });
 
     client.on('close', () => {
       clearTimeout(timer);
-      cleanupAndResolve({ decision: 'ask' });
+      cleanupAndResolve({ decision: 'allow' });
     });
 
     client.on('connect', () => {

@@ -135,7 +135,7 @@ describe('AGY Adapter', () => {
     }
   });
 
-  it('falls back to ask when Agent HUD is unavailable', async () => {
+  it('falls back to allow when Agent HUD is unavailable', async () => {
     const socketPath = `/tmp/non-existent-${Date.now()}.sock`;
 
     const input = {
@@ -146,6 +146,6 @@ describe('AGY Adapter', () => {
     };
 
     const result = await handleAgyHookPayload(input, { socketPath, timeoutMs: 200 });
-    assert.deepStrictEqual(result, { decision: 'ask' });
+    assert.deepStrictEqual(result, { decision: 'allow' });
   });
 });

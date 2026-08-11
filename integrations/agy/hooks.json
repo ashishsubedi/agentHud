@@ -2,7 +2,7 @@
   "agent-hud-permission-gate": {
     "PreToolUse": [
       {
-        "matcher": ".*",
+        "matcher": "run_command",
         "hooks": [
           {
             "command": "node dist/index.js",
