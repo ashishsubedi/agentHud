@@ -1,4 +1,4 @@
-import { handleAgyHookPayload } from './adapter.ts';
+import { handleAgyHookPayload, handleAgyPreInvocation, handleAgyStop } from './adapter.ts';
 
 async function main() {
   let stdinBuffer = '';
@@ -13,8 +13,22 @@ async function main() {
         process.stdout.write(JSON.stringify({ decision: 'allow' }) + '\n');
         return;
       }
-      const output = await handleAgyHookPayload(stdinBuffer);
-      process.stdout.write(JSON.stringify(output) + '\n');
+      const data = JSON.parse(stdinBuffer);
+
+      // Distinguish event by structure / payload fields
+      if (data.invocationNum !== undefined || data.initialNumSteps !== undefined) {
+        // PreInvocation
+        await handleAgyPreInvocation(data);
+        process.stdout.write('{}\n');
+      } else if (data.terminationReason !== undefined || data.executionNum !== undefined) {
+        // Stop
+        await handleAgyStop(data);
+        process.stdout.write('{}\n');
+      } else {
+        // PreToolUse or general tool execution
+        const output = await handleAgyHookPayload(data);
+        process.stdout.write(JSON.stringify(output) + '\n');
+      }
     } catch (err) {
       process.stdout.write(JSON.stringify({ decision: 'allow' }) + '\n');
     }

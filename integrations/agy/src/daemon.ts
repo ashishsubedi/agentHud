@@ -1,0 +1,128 @@
+import { createConnection, Socket } from 'node:net';
+import path from 'node:path';
+import { homedir } from 'node:os';
+
+export interface AgySessionParams {
+  conversationId: string;
+  projectPath: string;
+  displayName: string;
+  socketPath?: string;
+  autoCloseMs?: number;
+}
+
+export interface AgySessionHandle {
+  conversationId: string;
+  client: Socket;
+  updateStatus: (status: 'working' | 'idle', currentTool?: string) => void;
+  close: () => void;
+}
+
+export function getDefaultSocketPath(): string {
+  const home = homedir();
+  return path.join(home, 'Library', 'Application Support', 'AgentHUD', 'agent-hud.sock');
+}
+
+export async function ensureAgySession(params: AgySessionParams): Promise<AgySessionHandle> {
+  const socketPath = params.socketPath || getDefaultSocketPath();
+
+  return new Promise<AgySessionHandle>((resolve, reject) => {
+    let client: Socket;
+    try {
+      client = createConnection(socketPath);
+    } catch (err) {
+      return reject(err);
+    }
+
+    let buffer = '';
+    let handle: AgySessionHandle | null = null;
+
+    client.on('error', (err) => {
+      if (!handle) {
+        reject(err);
+      }
+    });
+
+    client.on('connect', () => {
+      // 1. Hello
+      const helloMsg = {
+        version: 1,
+        id: `h-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        agent: 'agy',
+        sessionId: params.conversationId,
+        type: 'hello',
+        payload: {
+          clientId: params.conversationId,
+          pid: process.pid,
+          agentVersion: '1.1.12'
+        }
+      };
+      client.write(JSON.stringify(helloMsg) + '\n');
+    });
+
+    client.on('data', (data) => {
+      buffer += data.toString();
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg.type === 'hello.ack') {
+            // 2. session.started
+            const sessionStartMsg = {
+              version: 1,
+              id: `s-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              agent: 'agy',
+              sessionId: params.conversationId,
+              type: 'session.started',
+              payload: {
+                projectPath: params.projectPath,
+                displayName: params.displayName
+              }
+            };
+            client.write(JSON.stringify(sessionStartMsg) + '\n');
+
+            handle = {
+              conversationId: params.conversationId,
+              client,
+              updateStatus: (status, currentTool) => {
+                const updateMsg = {
+                  version: 1,
+                  id: `u-${Date.now()}`,
+                  timestamp: new Date().toISOString(),
+                  agent: 'agy',
+                  sessionId: params.conversationId,
+                  type: 'session.updated',
+                  payload: {
+                    status,
+                    currentTool
+                  }
+                };
+                client.write(JSON.stringify(updateMsg) + '\n');
+              },
+              close: () => {
+                const endMsg = {
+                  version: 1,
+                  id: `e-${Date.now()}`,
+                  timestamp: new Date().toISOString(),
+                  agent: 'agy',
+                  sessionId: params.conversationId,
+                  type: 'session.ended',
+                  payload: {}
+                };
+                try { client.write(JSON.stringify(endMsg) + '\n'); } catch {}
+                setTimeout(() => client.destroy(), 50);
+              }
+            };
+            resolve(handle);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    });
+  });
+}

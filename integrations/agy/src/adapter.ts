@@ -1,6 +1,8 @@
 import { createConnection, Socket } from 'node:net';
 import path from 'node:path';
 import { homedir } from 'node:os';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 export interface AgyHookInput {
   toolCall?: {
@@ -58,11 +60,42 @@ export function getDefaultSocketPath(): string {
   return path.join(home, 'Library', 'Application Support', 'AgentHUD', 'agent-hud.sock');
 }
 
+export function spawnDaemonIfNeeded(conversationId: string, projectPath: string, displayName: string): void {
+  try {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const daemonPath = path.join(currentDir, 'daemonRunner.js');
+    const child = spawn(process.execPath, [daemonPath, conversationId, projectPath, displayName], {
+      detached: true,
+      stdio: 'ignore'
+    });
+    child.unref();
+  } catch {
+    // Ignore daemon spawn errors
+  }
+}
+
+export async function handleAgyPreInvocation(
+  rawInput: AgyHookInput | string,
+  options?: { socketPath?: string }
+): Promise<void> {
+  const parsed = parseAgyHookInput(rawInput);
+  spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName);
+}
+
+export async function handleAgyStop(
+  rawInput: AgyHookInput | string,
+  options?: { socketPath?: string }
+): Promise<void> {
+  // Session lifecycle stop signal
+}
+
 export async function handleAgyHookPayload(
   rawInput: AgyHookInput | string,
   options?: { socketPath?: string; timeoutMs?: number }
 ): Promise<AgyHookOutput> {
   const parsed = parseAgyHookInput(rawInput);
+  spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName);
+
   const socketPath = options?.socketPath || getDefaultSocketPath();
   const timeoutMs = options?.timeoutMs || 300_000; // 5 minute default
 

@@ -1,5 +1,17 @@
 {
-  "agent-hud-permission-gate": {
+  "agent-hud": {
+    "PreInvocation": [
+      {
+        "command": "node dist/index.js",
+        "timeout": 30
+      }
+    ],
+    "Stop": [
+      {
+        "command": "node dist/index.js",
+        "timeout": 30
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "run_command",
