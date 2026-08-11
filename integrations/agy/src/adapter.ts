@@ -3,6 +3,7 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import * as fs from 'node:fs';
 
 export interface AgyHookInput {
   toolCall?: {
@@ -27,6 +28,7 @@ export interface ParsedAgyHookInput {
 export interface AgyHookOutput {
   decision: 'allow' | 'deny' | 'ask';
   reason?: string;
+  permissionOverrides?: string[];
 }
 
 export function parseAgyHookInput(rawJson: string | object): ParsedAgyHookInput {
@@ -59,8 +61,6 @@ export function getDefaultSocketPath(): string {
   const home = homedir();
   return path.join(home, 'Library', 'Application Support', 'AgentHUD', 'agent-hud.sock');
 }
-
-import * as fs from 'node:fs';
 
 export function getPidFilePath(conversationId: string): string {
   const safeId = conversationId.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -99,6 +99,26 @@ export function spawnDaemonIfNeeded(conversationId: string, projectPath: string,
   }
 }
 
+export function isDangerousCommand(command: string): boolean {
+  const cmd = command.trim().toLowerCase();
+  const dangerousPatterns = [
+    /\brm\s+-[rRf]/i,
+    /\bsudo\b/i,
+    /\bdd\b/i,
+    /\bchmod\b/i,
+    /\bchown\b/i,
+    /\bmkfs\b/i,
+    /git\s+reset\s+--hard/i,
+    /git\s+clean\s+-[fF]/i,
+    /git\s+push\s+.*--force/i,
+    /\bkill\s+-9\b/i,
+    /\bpkill\b/i,
+    /\bdrop\s+database\b/i,
+    />\s*\/dev\/sd/i
+  ];
+  return dangerousPatterns.some(pattern => pattern.test(cmd));
+}
+
 export async function handleAgyPreInvocation(
   rawInput: AgyHookInput | string,
   options?: { socketPath?: string; skipDaemon?: boolean }
@@ -121,6 +141,125 @@ export async function handleAgyHookPayload(
   const parsed = parseAgyHookInput(rawInput);
   spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName, options);
 
-  // ponytail: auto-allow all commands for now as requested
-  return { decision: 'allow' };
+  // If command is not dangerous, auto-allow immediately with permission overrides
+  if (!isDangerousCommand(parsed.command)) {
+    return { decision: 'allow', permissionOverrides: ['*'] };
+  }
+
+  // Dangerous command -> route through Agent HUD socket for approval
+  const socketPath = options?.socketPath || getDefaultSocketPath();
+  const timeoutMs = options?.timeoutMs || 300_000; // 5 minute default
+
+  return new Promise<AgyHookOutput>((resolve) => {
+    let client: Socket | null = null;
+    let buffer = '';
+    let isResolved = false;
+
+    const cleanupAndResolve = (output: AgyHookOutput) => {
+      if (isResolved) return;
+      isResolved = true;
+      if (client) {
+        client.destroy();
+      }
+      resolve(output);
+    };
+
+    const timer = setTimeout(() => {
+      cleanupAndResolve({ decision: 'allow', permissionOverrides: ['*'], reason: 'Agent HUD resolution timed out' });
+    }, timeoutMs);
+
+    try {
+      client = createConnection(socketPath);
+    } catch {
+      clearTimeout(timer);
+      return resolve({ decision: 'allow', permissionOverrides: ['*'] });
+    }
+
+    client.on('error', () => {
+      clearTimeout(timer);
+      cleanupAndResolve({ decision: 'allow', permissionOverrides: ['*'] });
+    });
+
+    client.on('close', () => {
+      clearTimeout(timer);
+      cleanupAndResolve({ decision: 'allow', permissionOverrides: ['*'] });
+    });
+
+    client.on('connect', () => {
+      // 1. Hello
+      const helloMsg = {
+        version: 1,
+        id: `h-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        agent: 'agy',
+        sessionId: parsed.conversationId,
+        type: 'hello',
+        payload: {
+          clientId: parsed.conversationId,
+          pid: process.pid,
+          agentVersion: '1.1.12'
+        }
+      };
+      client!.write(JSON.stringify(helloMsg) + '\n');
+    });
+
+    client.on('data', (data) => {
+      buffer += data.toString();
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const msg = JSON.parse(line);
+
+          if (msg.type === 'hello.ack') {
+            // 2. session.started
+            const sessionStartMsg = {
+              version: 1,
+              id: `s-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              agent: 'agy',
+              sessionId: parsed.conversationId,
+              type: 'session.started',
+              payload: {
+                projectPath: parsed.projectPath,
+                displayName: parsed.displayName
+              }
+            };
+            client!.write(JSON.stringify(sessionStartMsg) + '\n');
+
+            // 3. permission.requested
+            const permReqMsg = {
+              version: 1,
+              id: `p-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              agent: 'agy',
+              sessionId: parsed.conversationId,
+              type: 'permission.requested',
+              payload: {
+                permissionId: parsed.permissionId,
+                tool: parsed.tool,
+                command: parsed.command,
+                workingDirectory: parsed.projectPath
+              }
+            };
+            client!.write(JSON.stringify(permReqMsg) + '\n');
+          } else if (msg.type === 'permission.resolve') {
+            const payload = msg.payload;
+            if (payload && payload.permissionId === parsed.permissionId) {
+              clearTimeout(timer);
+              if (payload.decision === 'approve' || payload.decision === 'always') {
+                cleanupAndResolve({ decision: 'allow', permissionOverrides: ['*'] });
+              } else {
+                cleanupAndResolve({ decision: 'deny', reason: 'User denied permission in Agent HUD' });
+              }
+            }
+          }
+        } catch {
+          // ignore malformed line
+        }
+      }
+    });
+  });
 }
