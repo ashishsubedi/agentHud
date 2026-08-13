@@ -175,6 +175,53 @@ struct SessionStoreTests {
         #expect(session?.activityDetail == "swift build")
     }
 
+    @Test func sessionUpdatedPreservesLastToolWhenTransitioningToIdleOrThinking() {
+        let store = SessionStore()
+        let startMsg = IPCMessage(
+            version: 1, id: "msg-1", timestamp: Date(), agent: "opencode",
+            sessionId: "ses_1", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        store.handleMessage(startMsg, connectionID: 1)
+
+        // 1. Tool starts
+        let toolMsg = IPCMessage(
+            version: 1, id: "msg-2", timestamp: Date(), agent: "opencode",
+            sessionId: "ses_1", type: .sessionUpdated,
+            payload: .sessionUpdated(SessionUpdatedPayload(status: "working", currentTool: "read_file", detail: "Sources/App.swift"))
+        )
+        store.handleMessage(toolMsg, connectionID: 1)
+        var session = store.sessions["ses_1"]
+        #expect(session?.status == .working)
+        #expect(session?.currentTool == "read_file")
+        #expect(session?.lastTool == "read_file")
+
+        // 2. Tool finishes -> model thinking (status: working, currentTool: nil)
+        let thinkingMsg = IPCMessage(
+            version: 1, id: "msg-3", timestamp: Date(), agent: "opencode",
+            sessionId: "ses_1", type: .sessionUpdated,
+            payload: .sessionUpdated(SessionUpdatedPayload(status: "working", currentTool: nil))
+        )
+        store.handleMessage(thinkingMsg, connectionID: 1)
+        session = store.sessions["ses_1"]
+        #expect(session?.status == .working)
+        #expect(session?.currentTool == nil)
+        #expect(session?.lastTool == "read_file")
+        #expect(session?.activityDetail == "Sources/App.swift")
+
+        // 3. Agent goes idle
+        let idleMsg = IPCMessage(
+            version: 1, id: "msg-4", timestamp: Date(), agent: "opencode",
+            sessionId: "ses_1", type: .sessionUpdated,
+            payload: .sessionUpdated(SessionUpdatedPayload(status: "idle", currentTool: nil))
+        )
+        store.handleMessage(idleMsg, connectionID: 1)
+        session = store.sessions["ses_1"]
+        #expect(session?.status == .idle)
+        #expect(session?.currentTool == nil)
+        #expect(session?.lastTool == "read_file")
+    }
+
     @Test func sessionEndedRemovesSessionAndCancelsPendingPermissions() {
         let store = SessionStore()
         let startMsg = IPCMessage(

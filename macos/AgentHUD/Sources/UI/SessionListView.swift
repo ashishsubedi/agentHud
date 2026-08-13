@@ -44,22 +44,22 @@ struct SessionListView: View {
 
                 Spacer(minLength: 8)
 
-                // Active tool pill (Left of agent tag, disappears when empty)
-                if let tool = session.currentTool, !tool.isEmpty {
+                // Action badge (tool, thinking, or last completed tool)
+                if let badge = actionBadge(for: session) {
                     HStack(spacing: 3) {
-                        Image(systemName: toolIconName(for: tool))
+                        Image(systemName: badge.icon)
                             .font(.system(size: 8, weight: .medium))
-                        Text(tool)
+                        Text(badge.text)
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
-                    .foregroundColor(.secondary)
+                    .foregroundColor(badge.fgColor)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.08))
+                    .background(badge.bgColor)
                     .cornerRadius(4)
-                    .frame(maxWidth: 115, alignment: .trailing)
+                    .frame(maxWidth: 120, alignment: .trailing)
                 }
 
                 // Agent tag (Rightmost, always present)
@@ -69,19 +69,33 @@ struct SessionListView: View {
             }
 
             // Optional activity detail sub-line
-            if showDetails, let detail = session.activityDetail, !detail.isEmpty {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.turn.down.right")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundColor(.secondary.opacity(0.7))
-                    Text(detail)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+            if showDetails {
+                if let detail = session.activityDetail, !detail.isEmpty {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.turn.down.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundColor(.secondary.opacity(0.7))
+                        Text(detail)
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .padding(.leading, 15)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                } else if session.status == .working && (session.currentTool == nil || session.currentTool!.isEmpty) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.turn.down.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundColor(.purple.opacity(0.7))
+                        Text("Thinking...")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.leading, 15)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                .padding(.leading, 15)
-                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(.horizontal, 6)
@@ -99,6 +113,43 @@ struct SessionListView: View {
             .accessibilityLabel("\(session.displayName) session, \(session.status == .working ? "Working" : "Idle")")
         } else {
             content
+        }
+    }
+
+    private struct ActionBadge {
+        let text: String
+        let icon: String
+        let fgColor: Color
+        let bgColor: Color
+    }
+
+    private func actionBadge(for session: AgentSession) -> ActionBadge? {
+        if session.status == .working {
+            if let tool = session.currentTool, !tool.isEmpty {
+                return ActionBadge(
+                    text: tool,
+                    icon: toolIconName(for: tool),
+                    fgColor: .primary,
+                    bgColor: Color.primary.opacity(0.08)
+                )
+            } else {
+                return ActionBadge(
+                    text: "thinking",
+                    icon: "sparkles",
+                    fgColor: Color.purple,
+                    bgColor: Color.purple.opacity(0.12)
+                )
+            }
+        } else {
+            if let last = session.lastTool ?? session.currentTool, !last.isEmpty {
+                return ActionBadge(
+                    text: last,
+                    icon: "checkmark",
+                    fgColor: .secondary.opacity(0.85),
+                    bgColor: Color.primary.opacity(0.04)
+                )
+            }
+            return nil
         }
     }
 

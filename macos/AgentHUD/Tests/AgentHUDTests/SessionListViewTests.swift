@@ -54,7 +54,32 @@ struct SessionListViewTests {
         #expect(view.showDetails == true)
         #expect(view.sessions.first?.activityDetail == "swift test")
     }
+
+    @Test func sessionListViewShowsThinkingWhenWorkingWithoutActiveTool() {
+        let session = AgentSession(
+            sessionId: "s1", agent: "opencode", displayName: "p",
+            projectPath: "/p", status: .working, currentTool: nil,
+            connectionID: 1
+        )
+        let view = SessionListView(sessions: [session])
+        #expect(view.sessions.first?.status == .working)
+        #expect(view.sessions.first?.currentTool == nil)
+    }
+
+    @Test func sessionListViewShowsLastCompletedActionWhenIdle() {
+        let session = AgentSession(
+            sessionId: "s1", agent: "opencode", displayName: "p",
+            projectPath: "/p", status: .idle, currentTool: nil,
+            lastTool: "swift test", activityDetail: "all tests passed",
+            connectionID: 1
+        )
+        let view = SessionListView(sessions: [session], showDetails: true)
+        #expect(view.sessions.first?.status == .idle)
+        #expect(view.sessions.first?.lastTool == "swift test")
+        #expect(view.sessions.first?.activityDetail == "all tests passed")
+    }
 }
+
 
 
 
