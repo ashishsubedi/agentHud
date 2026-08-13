@@ -93,7 +93,7 @@ export class AgentHUDClient {
             payload: { projectPath, displayName, branch, activationContext }
         });
     }
-    sendSessionUpdated(sessionId, status, currentTool) {
+    sendSessionUpdated(sessionId, status, currentTool, detail) {
         return this.send({
             version: 1,
             id: crypto.randomUUID(),
@@ -101,7 +101,7 @@ export class AgentHUDClient {
             timestamp: new Date().toISOString(),
             agent: 'opencode',
             sessionId,
-            payload: { status, currentTool }
+            payload: { status, currentTool, detail }
         });
     }
     sendSessionEnded(sessionId) {

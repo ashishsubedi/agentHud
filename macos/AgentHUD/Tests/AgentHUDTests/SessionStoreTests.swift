@@ -153,6 +153,28 @@ struct SessionStoreTests {
         #expect(session?.currentTool == "bash")
     }
 
+    @Test func sessionUpdatedStoresActivityDetail() {
+        let store = SessionStore()
+        let startMsg = IPCMessage(
+            version: 1, id: "msg-1", timestamp: Date(), agent: "opencode",
+            sessionId: "ses_1", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        store.handleMessage(startMsg, connectionID: 1)
+
+        let updateMsg = IPCMessage(
+            version: 1, id: "msg-2", timestamp: Date(), agent: "opencode",
+            sessionId: "ses_1", type: .sessionUpdated,
+            payload: .sessionUpdated(SessionUpdatedPayload(status: "working", currentTool: "run_command", detail: "swift build"))
+        )
+        store.handleMessage(updateMsg, connectionID: 1)
+
+        let session = store.sessions["ses_1"]
+        #expect(session?.status == .working)
+        #expect(session?.currentTool == "run_command")
+        #expect(session?.activityDetail == "swift build")
+    }
+
     @Test func sessionEndedRemovesSessionAndCancelsPendingPermissions() {
         let store = SessionStore()
         let startMsg = IPCMessage(

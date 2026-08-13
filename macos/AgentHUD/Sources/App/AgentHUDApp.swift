@@ -69,15 +69,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         let hosting = NSHostingController(
-            rootView: HUDView(store: self.coordinator!.store) { id, decision in
-                self.coordinator?.resolvePermission(id: id, decision: decision)
-            } onResolveQuestion: { id, decision, answers in
-                self.coordinator?.resolveQuestion(id: id, decision: decision, answers: answers)
-            } onActivateSession: { [weak self] id in
-                self?.coordinator?.activateSession(id: id)
-            } onHeightChange: { [weak self] height in
-                self?.setHUDHeight(height)
-            }
+            rootView: HUDView(
+                store: self.coordinator!.store,
+                isFloating: false,
+                onResolve: { id, decision in
+                    self.coordinator?.resolvePermission(id: id, decision: decision)
+                },
+                onResolveQuestion: { id, decision, answers in
+                    self.coordinator?.resolveQuestion(id: id, decision: decision, answers: answers)
+                },
+                onActivateSession: { [weak self] id in
+                    self?.coordinator?.activateSession(id: id)
+                },
+                onToggleFloat: { [weak self] in
+                    self?.toggleFloatOnTop(nil)
+                },
+                onHeightChange: { [weak self] height in
+                    self?.setHUDHeight(height)
+                }
+            )
         )
         popover.contentViewController = hosting
         popover.contentSize = HUDView.clampedSize(idealHeight: HUDView.minHeight)
@@ -133,15 +143,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.makeKeyAndOrderFront(nil)
     }
 
+    private func closeFloatPanel() {
+        floatPanel?.orderOut(nil)
+        floatOnTop = false
+    }
+
     private func makeFloatPanel() -> NSPanel {
         let hosting = NSHostingController(
-            rootView: HUDView(store: self.coordinator!.store) { id, decision in
-                self.coordinator?.resolvePermission(id: id, decision: decision)
-            } onResolveQuestion: { id, decision, answers in
-                self.coordinator?.resolveQuestion(id: id, decision: decision, answers: answers)
-            } onActivateSession: { [weak self] id in
-                self?.coordinator?.activateSession(id: id)
-            }
+            rootView: HUDView(
+                store: self.coordinator!.store,
+                isFloating: true,
+                onResolve: { id, decision in
+                    self.coordinator?.resolvePermission(id: id, decision: decision)
+                },
+                onResolveQuestion: { id, decision, answers in
+                    self.coordinator?.resolveQuestion(id: id, decision: decision, answers: answers)
+                },
+                onActivateSession: { [weak self] id in
+                    self?.coordinator?.activateSession(id: id)
+                },
+                onToggleFloat: { [weak self] in
+                    self?.toggleFloatOnTop(nil)
+                },
+                onCloseFloat: { [weak self] in
+                    self?.closeFloatPanel()
+                },
+                onHeightChange: { [weak self] height in
+                    self?.setHUDHeight(height)
+                }
+            )
         )
         let panel = NSPanel(
             contentRect: .zero,

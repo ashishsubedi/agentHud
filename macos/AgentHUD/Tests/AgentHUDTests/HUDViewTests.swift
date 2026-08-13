@@ -186,4 +186,22 @@ struct HUDViewTests {
         let view = HUDView(store: store)
         #expect(view.pendingQuestions.isEmpty)
     }
+
+    @Test func hudViewCanBeInstantiatedWithFloatingOptions() {
+        let store = SessionStore()
+        var toggledFloat = false
+        var closedFloat = false
+        let view = HUDView(
+            store: store,
+            isFloating: true,
+            onToggleFloat: { toggledFloat = true },
+            onCloseFloat: { closedFloat = true }
+        )
+        #expect(view.isFloating == true)
+        view.onToggleFloat?()
+        #expect(toggledFloat == true)
+        view.onCloseFloat?()
+        #expect(closedFloat == true)
+    }
 }
+

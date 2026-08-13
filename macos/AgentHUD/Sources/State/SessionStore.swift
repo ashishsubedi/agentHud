@@ -74,6 +74,7 @@ final class SessionStore {
             let status = SessionStatus(rawValue: payload.status) ?? .idle
             session.status = status
             session.currentTool = payload.currentTool
+            session.activityDetail = payload.detail
             session.connectionIDs.insert(connectionID)
             session.lastUpdated = message.timestamp
             sessions[sessionId] = session

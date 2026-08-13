@@ -55,6 +55,7 @@ struct SessionStartedPayload: Codable, Equatable, Sendable {
 struct SessionUpdatedPayload: Codable, Equatable, Sendable {
     var status: String
     var currentTool: String?
+    var detail: String?
 }
 
 struct SessionEndedPayload: Codable, Equatable, Sendable {}

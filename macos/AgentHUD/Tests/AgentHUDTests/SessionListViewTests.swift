@@ -43,6 +43,18 @@ struct SessionListViewTests {
         view.onActivate?(session)
         #expect(activatedSessionId == "s1")
     }
+
+    @Test func sessionListViewSupportsShowDetailsOption() {
+        let session = AgentSession(
+            sessionId: "s1", agent: "opencode", displayName: "p",
+            projectPath: "/p", status: .working, currentTool: "run_command",
+            activityDetail: "swift test", connectionID: 1
+        )
+        let view = SessionListView(sessions: [session], showDetails: true)
+        #expect(view.showDetails == true)
+        #expect(view.sessions.first?.activityDetail == "swift test")
+    }
 }
+
 
 

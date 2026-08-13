@@ -9,5 +9,7 @@ export default function AgentHUDPlugin(input: OpenCodePluginInput): {
     'tool.execute.before': (input: {
         sessionID?: string;
         tool?: string;
+        args?: any;
+        description?: string;
     }) => Promise<void>;
 };

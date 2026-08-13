@@ -24,6 +24,7 @@ public struct AgentSession: Identifiable, Sendable, Equatable {
     public var branch: String?
     public var status: SessionStatus
     public var currentTool: String?
+    public var activityDetail: String?
     public var connectionIDs: Set<Int>
     public var connectionID: Int { connectionIDs.first ?? 0 }
     public var lastUpdated: Date
@@ -37,6 +38,7 @@ public struct AgentSession: Identifiable, Sendable, Equatable {
         branch: String? = nil,
         status: SessionStatus = .idle,
         currentTool: String? = nil,
+        activityDetail: String? = nil,
         connectionID: Int? = nil,
         connectionIDs: Set<Int> = [],
         lastUpdated: Date = Date(),
@@ -49,6 +51,7 @@ public struct AgentSession: Identifiable, Sendable, Equatable {
         self.branch = branch
         self.status = status
         self.currentTool = currentTool
+        self.activityDetail = activityDetail
         var resolvedIDs = connectionIDs
         if let connectionID {
             resolvedIDs.insert(connectionID)

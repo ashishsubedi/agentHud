@@ -125,7 +125,7 @@ export class AgentHUDClient {
     });
   }
 
-  public sendSessionUpdated(sessionId: string, status: 'idle' | 'working', currentTool?: string): boolean {
+  public sendSessionUpdated(sessionId: string, status: 'idle' | 'working', currentTool?: string, detail?: string): boolean {
     return this.send({
       version: 1,
       id: crypto.randomUUID(),
@@ -133,7 +133,7 @@ export class AgentHUDClient {
       timestamp: new Date().toISOString(),
       agent: 'opencode',
       sessionId,
-      payload: { status, currentTool }
+      payload: { status, currentTool, detail }
     });
   }
 

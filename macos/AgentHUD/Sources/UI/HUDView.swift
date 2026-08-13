@@ -2,15 +2,19 @@ import SwiftUI
 
 struct HUDView: View {
     let store: SessionStore
+    var isFloating: Bool = false
     var onResolve: ((String, PermissionDecision) -> Void)? = nil
     var onResolveQuestion: ((String, QuestionDecision, [[String]]) -> Void)? = nil
     var onActivateSession: ((String) -> Void)? = nil
+    var onToggleFloat: (() -> Void)? = nil
+    var onCloseFloat: (() -> Void)? = nil
     var onHeightChange: ((CGFloat) -> Void)? = nil
 
+    @AppStorage("agentHUD.showActivityDetails") private var showActivityDetails: Bool = false
     @State private var contentHeight: CGFloat = minHeight
 
     static let hudWidth: CGFloat = 360
-    static let minHeight: CGFloat = 320
+    static let minHeight: CGFloat = 260
     static let maxHeight: CGFloat = max(minHeight, (NSScreen.main?.visibleFrame.height ?? 900) / 2)
 
     static func clampedSize(idealHeight: CGFloat) -> CGSize {
@@ -47,16 +51,62 @@ struct HUDView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                // Header
-                HStack {
+                // Header Bar
+                HStack(spacing: 8) {
                     Image(systemName: store.statusIconName)
-                        .font(.title3)
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(pendingPermissions.isEmpty && pendingQuestions.isEmpty ? .primary : .orange)
                     Text("Agent HUD")
-                        .font(.title3)
-                        .fontWeight(.bold)
+                        .font(.system(size: 13.5, weight: .bold))
+
                     Spacer()
+
+                    // Activity detail toggle button
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            showActivityDetails.toggle()
+                        }
+                    } label: {
+                        Image(systemName: showActivityDetails ? "text.badge.minus" : "text.badge.plus")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(showActivityDetails ? .accentColor : .secondary)
+                            .padding(4)
+                            .background(showActivityDetails ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                    .help(showActivityDetails ? "Hide activity details" : "Show activity details")
+
+                    // Float / Pin toggle button
+                    if let onToggleFloat {
+                        Button {
+                            onToggleFloat()
+                        } label: {
+                            Image(systemName: isFloating ? "pin.fill" : "pin")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(isFloating ? .accentColor : .secondary)
+                                .padding(4)
+                                .background(isFloating ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                        }
+                        .buttonStyle(.plain)
+                        .help(isFloating ? "Unpin floating window" : "Float window on top")
+                    }
+
+                    // Close button (Floating mode only)
+                    if isFloating, let onCloseFloat {
+                        Button {
+                            onCloseFloat()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Close floating HUD")
+                    }
                 }
+                .padding(.bottom, 2)
 
                 // Pending questions (top priority, §60.9)
                 if !pendingQuestions.isEmpty {
@@ -118,21 +168,28 @@ struct HUDView: View {
 
                 // Sessions list or Empty state
                 if store.sessions.isEmpty {
-                    Text("No active agent sessions")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, 8)
+                    VStack(spacing: 6) {
+                        Image(systemName: "terminal")
+                            .font(.system(size: 20))
+                            .foregroundColor(.secondary.opacity(0.5))
+                            .padding(.top, 8)
+                        Text("No active agent sessions")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 16)
                 } else {
                     SessionListView(
                         sessions: orderedSessions,
+                        showDetails: showActivityDetails,
                         onActivate: onActivateSession.map { activate in
                             { session in activate(session.sessionId) }
                         }
                     )
                 }
             }
-            .padding(16)
+            .padding(14)
             .frame(width: Self.hudWidth)
             .background(
                 GeometryReader { geo in

@@ -209,6 +209,7 @@ export async function sendSessionUpdate(params: {
   displayName?: string;
   status: 'working' | 'idle';
   currentTool?: string;
+  detail?: string;
   socketPath?: string;
 }): Promise<void> {
   const socketPath = params.socketPath || getDefaultSocketPath();
@@ -282,7 +283,8 @@ export async function sendSessionUpdate(params: {
               type: 'session.updated',
               payload: {
                 status: params.status,
-                currentTool: params.currentTool
+                currentTool: params.currentTool,
+                detail: params.detail
               }
             };
             client.write(JSON.stringify(updateMsg) + '\n');
@@ -336,7 +338,7 @@ export async function handleAgyHookPayload(
   const parsed = parseAgyHookInput(rawInput);
   spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName, options);
 
-  // If command is not dangerous, update status to working and allow
+  // If command  // Non-dangerous command -> update session to working and auto-allow
   if (!isDangerousCommand(parsed.command)) {
     await sendSessionUpdate({
       conversationId: parsed.conversationId,
@@ -344,6 +346,7 @@ export async function handleAgyHookPayload(
       displayName: parsed.displayName,
       status: 'working',
       currentTool: parsed.tool,
+      detail: parsed.command,
       socketPath: options?.socketPath
     });
     return { decision: 'allow', permissionOverrides: ['*'] };

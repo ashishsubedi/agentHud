@@ -32,7 +32,7 @@ export declare class AgentHUDClient {
         application: string;
         pid: number;
     }): boolean;
-    sendSessionUpdated(sessionId: string, status: 'idle' | 'working', currentTool?: string): boolean;
+    sendSessionUpdated(sessionId: string, status: 'idle' | 'working', currentTool?: string, detail?: string): boolean;
     sendSessionEnded(sessionId: string): boolean;
     sendQuestionRequested(sessionId: string, questionId: string, questions: unknown[], tool?: string): boolean;
     sendPermissionRequested(sessionId: string, permissionId: string, tool: string, command?: string, workingDirectory?: string, description?: string): boolean;

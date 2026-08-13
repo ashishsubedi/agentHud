@@ -2,10 +2,11 @@ import SwiftUI
 
 struct SessionListView: View {
     let sessions: [AgentSession]
+    var showDetails: Bool = false
     var onActivate: ((AgentSession) -> Void)? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(sessions) { session in
                 row(for: session)
             }
@@ -14,52 +15,77 @@ struct SessionListView: View {
 
     @ViewBuilder
     private func row(for session: AgentSession) -> some View {
-        let content = HStack(spacing: 8) {
-            Circle()
-                .fill(session.status == .working ? Color.green : Color.gray)
-                .frame(width: 8, height: 8)
+        let content = VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                // Status indicator dot
+                StatusDotView(status: session.status)
 
-            Text(session.displayName.isEmpty ? session.agent : session.displayName)
-                .font(.body)
-                .fontWeight(.medium)
+                // Project name
+                Text(session.displayName.isEmpty ? session.agent : session.displayName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
 
-            if let branch = session.branch, !branch.isEmpty {
-                Text(branch)
-                    .font(.caption)
+                // Git Branch identifier
+                if let branch = session.branch, !branch.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.triangle.branch")
+                            .font(.system(size: 8, weight: .semibold))
+                        Text(branch)
+                            .font(.system(size: 11, weight: .regular))
+                            .lineLimit(1)
+                    }
                     .foregroundColor(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.05))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Color.primary.opacity(0.04))
                     .cornerRadius(4)
-            }
+                }
 
-            if !session.agent.isEmpty {
-                Text(session.agent)
-                    .font(.caption2)
+                Spacer(minLength: 8)
+
+                // Active tool pill (Left of agent tag, disappears when empty)
+                if let tool = session.currentTool, !tool.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: toolIconName(for: tool))
+                            .font(.system(size: 8, weight: .medium))
+                        Text(tool)
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.06))
+                    .background(Color.primary.opacity(0.08))
                     .cornerRadius(4)
+                    .frame(maxWidth: 115, alignment: .trailing)
+                }
+
+                // Agent tag (Rightmost, always present)
+                if !session.agent.isEmpty {
+                    AgentTagView(agent: session.agent)
+                }
             }
 
-            Spacer()
-
-            if let tool = session.currentTool, !tool.isEmpty {
-                Text(tool)
-                    .font(.caption)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.1))
-                    .cornerRadius(4)
+            // Optional activity detail sub-line
+            if showDetails, let detail = session.activityDetail, !detail.isEmpty {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.turn.down.right")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundColor(.secondary.opacity(0.7))
+                    Text(detail)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .padding(.leading, 15)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-
-            Text(session.status == .working ? "Working" : "Idle")
-                .font(.caption)
-                .foregroundColor(.secondary)
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
 
         if let onActivate {
             Button {
@@ -70,9 +96,72 @@ struct SessionListView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(SessionRowButtonStyle())
-            .accessibilityLabel("Open \(session.displayName) session")
+            .accessibilityLabel("\(session.displayName) session, \(session.status == .working ? "Working" : "Idle")")
         } else {
             content
+        }
+    }
+
+    private func toolIconName(for tool: String) -> String {
+        let t = tool.lowercased()
+        if t.contains("command") || t.contains("bash") || t.contains("sh") || t.contains("terminal") {
+            return "terminal"
+        } else if t.contains("file") || t.contains("read") || t.contains("write") || t.contains("edit") {
+            return "doc.text"
+        } else if t.contains("search") || t.contains("grep") || t.contains("find") {
+            return "magnifyingglass"
+        } else if t.contains("question") || t.contains("ask") {
+            return "questionmark.bubble"
+        } else {
+            return "gearshape"
+        }
+    }
+}
+
+private struct StatusDotView: View {
+    let status: SessionStatus
+
+    var body: some View {
+        ZStack {
+            if status == .working {
+                Circle()
+                    .fill(Color.green.opacity(0.25))
+                    .frame(width: 12, height: 12)
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 7, height: 7)
+            } else {
+                Circle()
+                    .fill(Color.gray.opacity(0.6))
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .frame(width: 12, height: 12)
+    }
+}
+
+private struct AgentTagView: View {
+    let agent: String
+
+    var body: some View {
+        let (bgColor, fgColor) = tagColors(for: agent)
+        Text(agent)
+            .font(.system(size: 10, weight: .semibold, design: .rounded))
+            .foregroundColor(fgColor)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(bgColor)
+            .cornerRadius(4)
+    }
+
+    private func tagColors(for agent: String) -> (Color, Color) {
+        switch agent.lowercased() {
+        case "agy":
+            return (Color.indigo.opacity(0.12), Color.indigo)
+        case "opencode":
+            return (Color.orange.opacity(0.14), Color.orange)
+        default:
+            return (Color.primary.opacity(0.06), Color.secondary)
         }
     }
 }
@@ -84,10 +173,15 @@ private struct SessionRowButtonStyle: ButtonStyle {
         configuration.label
             .background(
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(configuration.isPressed ? Color.primary.opacity(0.12) : (isHovered ? Color.primary.opacity(0.05) : Color.clear))
+                    .fill(configuration.isPressed ? Color.primary.opacity(0.10) : (isHovered ? Color.primary.opacity(0.05) : Color.clear))
             )
             .onHover { hovering in
                 isHovered = hovering
+                if hovering {
+                    NSCursor.pointingHand.push()
+                } else {
+                    NSCursor.pop()
+                }
             }
     }
 }

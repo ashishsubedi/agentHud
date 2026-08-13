@@ -226,7 +226,7 @@ export function createAgentHUDAdapter(
           const tool = (props.permission as string) || 'unknown';
           const command = props.metadata?.command as string | undefined;
 
-          hudClient.sendSessionUpdated(sessionId, 'working', tool);
+          hudClient.sendSessionUpdated(sessionId, 'working', tool, command);
           hudClient.sendPermissionRequested(sessionId, permissionId, tool, command);
         } else if (type === 'question.asked') {
           const props = event?.properties;
@@ -248,11 +248,12 @@ export function createAgentHUDAdapter(
           }
         }
       },
-      'tool.execute.before': async (input: { sessionID?: string; tool?: string }) => {
+      'tool.execute.before': async (input: { sessionID?: string; tool?: string; args?: any; description?: string }) => {
         if (input?.sessionID) {
           registerSession(input.sessionID);
           if (hudClient.connected) {
-            hudClient.sendSessionUpdated(input.sessionID, 'working', input.tool);
+            const detail = input?.description || (typeof input?.args?.command === 'string' ? input.args.command : (typeof input?.args?.path === 'string' ? input.args.path : undefined));
+            hudClient.sendSessionUpdated(input.sessionID, 'working', input.tool, detail);
           }
         }
       }

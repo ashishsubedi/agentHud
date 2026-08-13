@@ -15,7 +15,7 @@ export interface AgySessionParams {
 export interface AgySessionHandle {
   conversationId: string;
   client: Socket;
-  updateStatus: (status: 'working' | 'idle', currentTool?: string) => void;
+  updateStatus: (status: 'working' | 'idle', currentTool?: string, detail?: string) => void;
   close: () => void;
 }
 
@@ -101,7 +101,7 @@ export async function ensureAgySession(params: AgySessionParams): Promise<AgySes
             handle = {
               conversationId: params.conversationId,
               client,
-              updateStatus: (status, currentTool) => {
+              updateStatus: (status, currentTool, detail) => {
                 const updateMsg = {
                   version: 1,
                   id: `u-${Date.now()}`,
@@ -111,7 +111,8 @@ export async function ensureAgySession(params: AgySessionParams): Promise<AgySes
                   type: 'session.updated',
                   payload: {
                     status,
-                    currentTool
+                    currentTool,
+                    detail
                   }
                 };
                 client.write(JSON.stringify(updateMsg) + '\n');
