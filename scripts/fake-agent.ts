@@ -11,16 +11,13 @@ const defaultSocketPath = path.join(
   'agent-hud.sock'
 );
 
-function getSocketPath(): string {
-  const argIndex = process.argv.indexOf('--socket');
-  if (argIndex !== -1 && process.argv[argIndex + 1]) {
-    return process.argv[argIndex + 1];
-  }
-  return defaultSocketPath;
+function flagValue(name: string): string | undefined {
+  const idx = process.argv.indexOf(name);
+  return idx !== -1 && process.argv[idx + 1] ? process.argv[idx + 1] : undefined;
 }
 
-const socketPath = getSocketPath();
-const sessionId = `ses_${crypto.randomUUID().slice(0, 8)}`;
+const socketPath = flagValue('--socket') || defaultSocketPath;
+const sessionId = flagValue('--session') || `ses_${crypto.randomUUID().slice(0, 8)}`;
 const permissionId = `per_${crypto.randomUUID().slice(0, 8)}`;
 const questionId = `que_${crypto.randomUUID().slice(0, 8)}`;
 const questionOptions = [
@@ -28,7 +25,12 @@ const questionOptions = [
   { label: 'AppKit', description: 'Legacy imperative macOS API' }
 ];
 
+const askPermission = process.argv.includes('--permission');
+const askQuestion = process.argv.includes('--question');
+const sendEnded = process.argv.includes('--end');
+
 console.log(`Connecting to Agent HUD socket at: ${socketPath}`);
+console.log(`session=${sessionId} flags=[${[askPermission && 'permission', askQuestion && 'question', sendEnded && 'end'].filter(Boolean).join(', ') || 'keep-alive'}]`);
 
 const client = net.createConnection(socketPath, () => {
   console.log('Connected to Agent HUD socket');
@@ -56,6 +58,13 @@ client.on('end', () => {
 client.on('error', (err) => {
   console.error('Socket error:', err.message);
   process.exit(1);
+});
+
+// Ctrl+C: drop the socket. The HUD removes only this session's row
+// (per-connection disconnect), never a sibling instance's row.
+process.on('SIGINT', () => {
+  console.log('\nClosing session connection (Ctrl+C)');
+  client.destroy();
 });
 
 function sendMessage(msg: Record<string, unknown>): void {
@@ -175,6 +184,10 @@ function sendQuestionRequested(): void {
   sendMessage(msg);
 }
 
+function hold(): void {
+  console.log('Holding session open. Press Ctrl+C to close; the HUD removes only this row.');
+}
+
 let stage = 'hello';
 
 function handleMessage(rawLine: string): void {
@@ -186,8 +199,6 @@ function handleMessage(rawLine: string): void {
       stage = 'session';
       sendSessionStarted();
     } else if (stage === 'session' && msg.type === 'ack') {
-      const askPermission = process.argv.includes('--permission');
-      const askQuestion = process.argv.includes('--question');
       if (askPermission) {
         stage = 'permission';
         sendSessionUpdated();
@@ -196,18 +207,31 @@ function handleMessage(rawLine: string): void {
         stage = 'question';
         sendSessionUpdated();
         sendQuestionRequested();
-      } else {
+      } else if (sendEnded) {
         stage = 'ended';
         sendSessionEnded();
+      } else {
+        stage = 'hold';
+        hold();
       }
     } else if (stage === 'permission' && msg.type === 'permission.resolve') {
       console.log(`Permission decision received: ${msg.payload?.decision}`);
-      stage = 'ended';
-      sendSessionEnded();
+      if (sendEnded) {
+        stage = 'ended';
+        sendSessionEnded();
+      } else {
+        stage = 'hold';
+        hold();
+      }
     } else if (stage === 'question' && msg.type === 'question.resolve') {
       console.log(`Question decision received: ${msg.payload?.decision} answers=${JSON.stringify(msg.payload?.answers)}`);
-      stage = 'ended';
-      sendSessionEnded();
+      if (sendEnded) {
+        stage = 'ended';
+        sendSessionEnded();
+      } else {
+        stage = 'hold';
+        hold();
+      }
     } else if (stage === 'ended' && msg.type === 'ack') {
       console.log('Session lifecycle complete. Disconnecting.');
       client.end();

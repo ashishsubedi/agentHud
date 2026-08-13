@@ -540,6 +540,44 @@ struct SessionStoreTests {
         #expect(store.statusIconName == "shield")
     }
 
+    @Test func sessionEndedFromNonOwningConnectionIsIgnored() {
+        let store = SessionStore()
+        // Terminal Tab 1 (connection 1)
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses_tab1",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p1", displayName: "tab 1"))),
+            connectionID: 1
+        )
+        // Terminal Tab 2 (connection 2)
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "ses_tab2",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/p2", displayName: "tab 2"))),
+            connectionID: 2
+        )
+        #expect(store.sessions.count == 2)
+
+        // Tab 1's connection sends session.ended for Tab 2's session.
+        // A connection must never be able to kill a session it does not own.
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m3", timestamp: Date(), agent: "opencode", sessionId: "ses_tab2",
+                       type: .sessionEnded, payload: .sessionEnded),
+            connectionID: 1
+        )
+        #expect(store.sessions["ses_tab2"] != nil)
+        #expect(store.sessionOrder == ["ses_tab1", "ses_tab2"])
+
+        // Owning connection can still end its own session.
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m4", timestamp: Date(), agent: "opencode", sessionId: "ses_tab1",
+                       type: .sessionEnded, payload: .sessionEnded),
+            connectionID: 1
+        )
+        #expect(store.sessions["ses_tab1"] == nil)
+        #expect(store.sessionOrder == ["ses_tab2"])
+    }
+
     @Test func sessionStartedFromSameConnectionRetiresPreviousSolelyOwnedSession() {
         let store = SessionStore()
         store.handleMessage(

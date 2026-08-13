@@ -85,18 +85,28 @@ export function createAgentHUDAdapter(
   let currentSessionId: string | null = options?.initialSessionId || null;
   const subagentSessions = new Set<string>();
   const activationContext = detectActivationContext();
+  const adapterStartTime = Date.now();
 
   const projectPath = options?.projectPath || input.directory || process.cwd();
   const displayName = options?.displayName || input.project?.name || path.basename(projectPath) || 'opencode';
 
   async function syncExistingSessions() {
+    if (currentSessionId) return;
     try {
       if (typeof input.client?.session?.list === 'function') {
-        const res = await input.client.session.list({ directory: projectPath, roots: true });
+        const res = await input.client.session.list({ directory: projectPath });
         const list = Array.isArray(res) ? res : Array.isArray((res as any)?.data) ? (res as any).data : [];
         const rootSessions = list.filter((s: any) => !s?.parent_id && !s?.parentID && !s?.info?.parentID);
-        if (rootSessions.length > 0) {
-          const sorted = [...rootSessions].sort((a: any, b: any) => {
+        // session.list reads opencode's shared DB, so it returns every concurrent
+        // instance's sessions for the directory. A session created before this
+        // adapter started belongs to a sibling tab and must never be claimed;
+        // only this instance's own freshly-created session qualifies.
+        const ownSessions = rootSessions.filter((s: any) => {
+          const created = Number(s?.time?.created ?? s?.created_at ?? 0);
+          return created >= adapterStartTime;
+        });
+        if (ownSessions.length > 0) {
+          const sorted = [...ownSessions].sort((a: any, b: any) => {
             const timeA = a?.time?.updated || a?.updated_at || a?.time?.created || a?.created_at || 0;
             const timeB = b?.time?.updated || b?.updated_at || b?.time?.created || b?.created_at || 0;
             return Number(timeB) - Number(timeA);

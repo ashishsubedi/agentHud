@@ -86,6 +86,8 @@ final class SessionStore {
 
         case .sessionEnded:
             guard let sessionId = message.sessionId else { return }
+            guard let session = sessions[sessionId] else { return }
+            guard session.connectionIDs.contains(connectionID) else { return }
             endSession(sessionId)
 
         case .permissionRequested(let payload):

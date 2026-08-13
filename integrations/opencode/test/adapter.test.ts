@@ -884,13 +884,14 @@ describe('OpenCode Adapter', () => {
   it('syncs existing sessions on startup from client.session.list without waiting for a message event', (t, done) => {
     let receivedSessionStarted = false;
     let startedSessionId = '';
+    const beforeStart = Date.now();
 
     const mockInput = {
       client: {
         postSessionIdPermissionsPermissionId: async () => true,
         session: {
           list: async () => [
-            { id: 'ses_startup_1', directory: '/tmp/my-proj', time: { updated: 1000 } }
+            { id: 'ses_startup_1', directory: '/tmp/my-proj', time: { created: beforeStart + 1000, updated: beforeStart + 1000 } }
           ]
         }
       },
@@ -1005,8 +1006,9 @@ describe('OpenCode Adapter', () => {
     });
   });
 
-  it('replaces startup synced session when user starts chatting in a new session (no duplicate sessions)', (t, done) => {
+  it('does not sync a stale history session, only registers the session the user starts chatting in', (t, done) => {
     const events: { type: string; sessionId: string }[] = [];
+    const beforeStart = Date.now();
 
     server = net.createServer((socket) => {
       let buf = '';
@@ -1035,7 +1037,8 @@ describe('OpenCode Adapter', () => {
         postSessionIdPermissionsPermissionId: async () => true,
         session: {
           list: async () => [
-            { id: 'ses_history_old', time: { updated: 100 } }
+            // Old session left over from a previous run / sibling instance.
+            { id: 'ses_history_old', directory: '/tmp/proj', time: { created: beforeStart - 60000, updated: beforeStart - 60000 } }
           ]
         }
       }
@@ -1053,8 +1056,6 @@ describe('OpenCode Adapter', () => {
         setTimeout(() => {
           try {
             assert.deepStrictEqual(events, [
-              { type: 'session.started', sessionId: 'ses_history_old' },
-              { type: 'session.ended', sessionId: 'ses_history_old' },
               { type: 'session.started', sessionId: 'ses_chat_new' }
             ]);
             adapter.shutdown();
@@ -1136,6 +1137,133 @@ describe('OpenCode Adapter', () => {
           } catch (err) {
             adapter1.shutdown();
             adapter2.shutdown();
+            done(err);
+          }
+        }, 50);
+      }, 50);
+    });
+  });
+
+  it('does not claim a sibling tab session on startup sync when it predates the adapter', (t, done) => {
+    const beforeStart = Date.now();
+    let receivedSessionStarted = false;
+    let startedSessionId = '';
+
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true,
+        session: {
+          list: async () => [
+            // Another tab's session already running in the same directory; it was
+            // created before THIS adapter started and must never be claimed.
+            { id: 'ses_sibling', directory: '/tmp/my-proj', time: { created: beforeStart - 60000, updated: beforeStart - 1000 } }
+          ]
+        }
+      },
+      directory: '/tmp/my-proj'
+    };
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started') {
+            receivedSessionStarted = true;
+            startedSessionId = msg.sessionId ?? '';
+          }
+        }
+      });
+    });
+
+    server.listen(socketPath, () => {
+      const adapter = createAgentHUDAdapter(mockInput, socketPath, { projectPath: '/tmp/my-proj' });
+
+      setTimeout(() => {
+        try {
+          assert.strictEqual(receivedSessionStarted, false, 'must not claim a sibling tab session');
+          assert.strictEqual(startedSessionId, '');
+          adapter.shutdown();
+          done();
+        } catch (err) {
+          adapter.shutdown();
+          done(err);
+        }
+      }, 150);
+    });
+  });
+
+  it('same-directory tabs sync their own session only and never end a sibling session', (t, done) => {
+    const beforeStart = Date.now();
+    const events: { type: string; sessionId: string }[] = [];
+
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true,
+        session: {
+          list: async () => [
+            // Sibling tab 1's session: created long ago but actively being used
+            // (most recently updated) — the exact case that fools a naive sync.
+            { id: 'ses_sibling', directory: '/tmp/proj', time: { created: beforeStart - 60000, updated: beforeStart + 70000 } },
+            // This tab's own session: created after the adapter started.
+            { id: 'ses_mine', directory: '/tmp/proj', time: { created: beforeStart + 60000, updated: beforeStart + 60000 } }
+          ]
+        }
+      },
+      directory: '/tmp/proj'
+    };
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started' || msg?.type === 'session.ended') {
+            events.push({ type: msg.type, sessionId: msg.sessionId ?? '' });
+          }
+        }
+      });
+    });
+
+    server.listen(socketPath, () => {
+      const adapter = createAgentHUDAdapter(mockInput, socketPath, { projectPath: '/tmp/proj' });
+
+      setTimeout(async () => {
+        // User starts chatting in this tab's own session
+        await adapter.hooks['chat.message']({ sessionID: 'ses_mine' });
+
+        setTimeout(() => {
+          try {
+            assert.ok(events.some((e) => e.type === 'session.started' && e.sessionId === 'ses_mine'),
+              'this tab must register its own session');
+            assert.ok(!events.some((e) => e.type === 'session.started' && e.sessionId === 'ses_sibling'),
+              'must never claim the sibling tab session');
+            assert.ok(!events.some((e) => e.type === 'session.ended' && e.sessionId === 'ses_sibling'),
+              'must never end the sibling tab session');
+            adapter.shutdown();
+            done();
+          } catch (err) {
+            adapter.shutdown();
             done(err);
           }
         }, 50);
