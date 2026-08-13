@@ -86,7 +86,7 @@ export function createAgentHUDAdapter(
     socketPath,
     onConnect: () => {
       if (options?.initialSessionId) {
-        registerSession(options.initialSessionId);
+        addActiveSession(options.initialSessionId);
       }
       for (const sid of activeSessions) {
         hudClient.sendSessionStarted(sid, projectPath, displayName, getGitBranch(projectPath), activationContext);
@@ -118,12 +118,16 @@ export function createAgentHUDAdapter(
     }
   });
 
-  function registerSession(sessionId: string) {
-    if (!sessionId || sessionId.startsWith('per_') || sessionId.startsWith('msg_') || sessionId.startsWith('part_') || sessionId.startsWith('call_')) return;
-    if (subagentSessions.has(sessionId)) return;
-    if (activeSessions.has(sessionId)) return;
+  function addActiveSession(sessionId: string): boolean {
+    if (!sessionId || sessionId.startsWith('per_') || sessionId.startsWith('msg_') || sessionId.startsWith('part_') || sessionId.startsWith('call_')) return false;
+    if (subagentSessions.has(sessionId)) return false;
+    if (activeSessions.has(sessionId)) return false;
     activeSessions.add(sessionId);
-    if (hudClient.connected) {
+    return true;
+  }
+
+  function registerSession(sessionId: string) {
+    if (addActiveSession(sessionId) && hudClient.connected) {
       hudClient.sendSessionStarted(sessionId, projectPath, displayName, getGitBranch(projectPath), activationContext);
     }
   }

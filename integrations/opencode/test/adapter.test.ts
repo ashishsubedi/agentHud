@@ -749,4 +749,110 @@ describe('OpenCode Adapter', () => {
       }, 100);
     }, 100);
   });
+
+  it('re-registers active sessions with session.started after a reconnect (no session flash)', (t, done) => {
+    let startedCount = 0;
+    let connections = 0;
+    const mockInput = {
+      client: { postSessionIdPermissionsPermissionId: async () => true }
+    };
+
+    server = net.createServer((socket) => {
+      connections += 1;
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started') {
+            startedCount += 1;
+            if (connections === 1) {
+              setTimeout(() => socket.destroy(), 20); // simulate a connection blip
+            }
+          }
+        }
+      });
+    });
+
+    server.listen(socketPath, () => {
+      const adapter = createAgentHUDAdapter(mockInput, socketPath, {
+        initialSessionId: 'ses_reconnect_1',
+        projectPath: '/tmp/p'
+      });
+
+      const startedAt = Date.now();
+      const poll = setInterval(() => {
+        if (connections >= 2 && startedCount >= 2) {
+          clearInterval(poll);
+          adapter.shutdown();
+          assert.strictEqual(startedCount, 2, 'session.started must be sent once per connection');
+          done();
+        } else if (Date.now() - startedAt > 5000) {
+          clearInterval(poll);
+          adapter.shutdown();
+          assert.fail(`expected a real reconnect (${connections} conns, ${startedCount} started)`);
+        }
+      }, 50);
+    });
+  });
+
+  it('maps busy / message.created / tool.execute.before and status.type to session status', (t, done) => {
+    const received: string[] = [];
+    const mockInput = {
+      client: { postSessionIdPermissionsPermissionId: async () => true }
+    };
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.updated') {
+            received.push(msg.payload.status as string);
+          }
+        }
+      });
+    });
+
+    server.listen(socketPath, () => {
+      const adapter = createAgentHUDAdapter(mockInput, socketPath, {
+        initialSessionId: 'ses_map_1',
+        projectPath: '/tmp/p'
+      });
+
+      setTimeout(async () => {
+        const event = adapter.hooks.event;
+        await event({ event: { type: 'session.busy', properties: { sessionID: 'ses_map_1' } } });
+        await event({ event: { type: 'message.created', properties: { sessionID: 'ses_map_1' } } });
+        await event({ event: { type: 'tool.execute.before', properties: { sessionID: 'ses_map_1' } } });
+        await event({ event: { type: 'session.updated', properties: { sessionID: 'ses_map_1', status: { type: 'working' } } } });
+        await event({ event: { type: 'session.updated', properties: { sessionID: 'ses_map_1', status: { type: 'idle' } } } });
+
+        setTimeout(() => {
+          assert.deepStrictEqual(received, ['working', 'working', 'working', 'working', 'idle']);
+          adapter.shutdown();
+          done();
+        }, 100);
+      }, 50);
+    });
+  });
 });
