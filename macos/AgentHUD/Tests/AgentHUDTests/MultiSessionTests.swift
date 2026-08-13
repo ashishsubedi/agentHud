@@ -18,7 +18,7 @@ struct MultiSessionTests {
         let socketPath = AppSupport.directoryURL(in: base).appendingPathComponent("agent-hud.sock").path
 
         let store = SessionStore()
-        let coordinator = AgentHUDCoordinator(socketPath: socketPath, store: store)
+        let coordinator = AgentHUDCoordinator(socketPath: socketPath, store: store, sessionDisconnectDebounceMs: 100)
         try coordinator.start()
         defer { coordinator.stop() }
 
@@ -73,7 +73,7 @@ struct MultiSessionTests {
 
         // Disconnect mobile client (session 3)
         client3.close()
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await Task.sleep(nanoseconds: 150_000_000)
 
         // Mobile session removed, backend and frontend sessions remain active
         #expect(store.sessions["ses_mobile"] == nil)

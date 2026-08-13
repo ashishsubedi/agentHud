@@ -10,6 +10,7 @@ final class SessionStore {
     private(set) var sessionOrder: [String] = []
     private(set) var permissionOrder: [String] = []
     private(set) var questionOrder: [String] = []
+    private var pendingCleanupTasks: [String: Task<Void, Never>] = [:]
 
     init() {}
 
@@ -28,6 +29,8 @@ final class SessionStore {
         switch message.payload {
         case .sessionStarted(let payload):
             guard let sessionId = message.sessionId else { return }
+            pendingCleanupTasks[sessionId]?.cancel()
+            pendingCleanupTasks.removeValue(forKey: sessionId)
             if var existing = sessions[sessionId] {
                 existing.displayName = payload.displayName
                 if let projectPath = payload.projectPath, !projectPath.isEmpty {
@@ -43,6 +46,11 @@ final class SessionStore {
                 existing.lastUpdated = message.timestamp
                 sessions[sessionId] = existing
             } else {
+                for (oldId, oldSession) in sessions where oldId != sessionId {
+                    if oldSession.connectionIDs == [connectionID] {
+                        endSession(oldId)
+                    }
+                }
                 sessionOrder.append(sessionId)
                 let session = AgentSession(
                     sessionId: sessionId,
@@ -61,6 +69,8 @@ final class SessionStore {
 
         case .sessionUpdated(let payload):
             guard let sessionId = message.sessionId, var session = sessions[sessionId] else { return }
+            pendingCleanupTasks[sessionId]?.cancel()
+            pendingCleanupTasks.removeValue(forKey: sessionId)
             let status = SessionStatus(rawValue: payload.status) ?? .idle
             session.status = status
             session.currentTool = payload.currentTool
@@ -70,20 +80,7 @@ final class SessionStore {
 
         case .sessionEnded:
             guard let sessionId = message.sessionId else { return }
-            sessions.removeValue(forKey: sessionId)
-            sessionOrder.removeAll { $0 == sessionId }
-            for (key, permission) in permissions {
-                if permission.sessionId == sessionId && permission.state == .pending {
-                    permissions[key]?.state = .cancelled
-                    permissionOrder.removeAll { $0 == key }
-                }
-            }
-            for (key, question) in questions {
-                if question.sessionId == sessionId && question.state == .pending {
-                    questions[key]?.state = .cancelled
-                    questionOrder.removeAll { $0 == key }
-                }
-            }
+            endSession(sessionId)
 
         case .permissionRequested(let payload):
             if permissions[payload.permissionId] != nil {
@@ -144,7 +141,7 @@ final class SessionStore {
         return request
     }
 
-    func handleConnectionDisconnected(connectionID: SocketServer.ConnectionID) {
+    func handleConnectionDisconnected(connectionID: SocketServer.ConnectionID, debounceMs: Int = 0) {
         for (key, permission) in permissions {
             if permission.connectionID == connectionID && permission.state == .pending {
                 permissions[key]?.state = .expired
@@ -160,8 +157,23 @@ final class SessionStore {
         for (sessionId, var session) in sessions {
             session.connectionIDs.remove(connectionID)
             if session.connectionIDs.isEmpty {
-                sessions.removeValue(forKey: sessionId)
-                sessionOrder.removeAll { $0 == sessionId }
+                if debounceMs <= 0 {
+                    sessions.removeValue(forKey: sessionId)
+                    sessionOrder.removeAll { $0 == sessionId }
+                } else {
+                    sessions[sessionId] = session
+                    pendingCleanupTasks[sessionId]?.cancel()
+                    pendingCleanupTasks[sessionId] = Task { [weak self] in
+                        try? await Task.sleep(nanoseconds: UInt64(debounceMs) * 1_000_000)
+                        guard !Task.isCancelled else { return }
+                        guard let self else { return }
+                        if let s = self.sessions[sessionId], s.connectionIDs.isEmpty {
+                            self.sessions.removeValue(forKey: sessionId)
+                            self.sessionOrder.removeAll { $0 == sessionId }
+                            self.pendingCleanupTasks.removeValue(forKey: sessionId)
+                        }
+                    }
+                }
             } else {
                 sessions[sessionId] = session
             }
@@ -179,5 +191,24 @@ final class SessionStore {
         questions[id] = request
         questionOrder.removeAll { $0 == id }
         return request
+    }
+
+    private func endSession(_ sessionId: String) {
+        pendingCleanupTasks[sessionId]?.cancel()
+        pendingCleanupTasks.removeValue(forKey: sessionId)
+        sessions.removeValue(forKey: sessionId)
+        sessionOrder.removeAll { $0 == sessionId }
+        for (key, permission) in permissions {
+            if permission.sessionId == sessionId && permission.state == .pending {
+                permissions[key]?.state = .cancelled
+                permissionOrder.removeAll { $0 == key }
+            }
+        }
+        for (key, question) in questions {
+            if question.sessionId == sessionId && question.state == .pending {
+                questions[key]?.state = .cancelled
+                questionOrder.removeAll { $0 == key }
+            }
+        }
     }
 }

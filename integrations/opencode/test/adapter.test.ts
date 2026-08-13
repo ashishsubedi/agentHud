@@ -15,12 +15,16 @@ describe('OpenCode Adapter', () => {
   let tmpDir: string;
   let socketPath: string;
   let server: net.Server | null = null;
-  const prevTermProgram = process.env.TERM_PROGRAM;
+  const envSnapshot: Record<string, string | undefined> = {};
+  const terminalEnvVars = ['TERM_PROGRAM', 'GHOSTTY_RESOURCES_DIR', 'KITTY_WINDOW_ID', 'ALACRITTY_SOCKET', 'VSCODE_INJECTION', 'VSCODE_PID', 'LC_TERMINAL'];
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahud-adapter-test-'));
     socketPath = path.join(tmpDir, 'agent-hud.sock');
-    delete process.env.TERM_PROGRAM;
+    for (const k of terminalEnvVars) {
+      envSnapshot[k] = process.env[k];
+      delete process.env[k];
+    }
   });
 
   afterEach(() => {
@@ -31,10 +35,9 @@ describe('OpenCode Adapter', () => {
     if (fs.existsSync(tmpDir)) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-    if (prevTermProgram === undefined) {
-      delete process.env.TERM_PROGRAM;
-    } else {
-      process.env.TERM_PROGRAM = prevTermProgram;
+    for (const k of terminalEnvVars) {
+      if (envSnapshot[k] === undefined) delete process.env[k];
+      else process.env[k] = envSnapshot[k];
     }
   });
 
@@ -279,6 +282,26 @@ describe('OpenCode Adapter', () => {
   it('aliases iTerm.app bundle to its display name iTerm2', () => {
     const ps = ['200 1 /Applications/iTerm.app/Contents/MacOS/iTerm', '300 200 /bin/zsh', '400 300 /usr/local/bin/opencode'].join('\n');
     assert.deepStrictEqual(findTerminalAncestor(ps, 400), { application: 'iTerm2', pid: 200 });
+  });
+
+  it('detectActivationContext falls back to TERM_PROGRAM or terminal env when ancestry has no .app', () => {
+    process.env.TERM_PROGRAM = 'ghostty';
+    const ctx = detectActivationContext();
+    assert.strictEqual(ctx?.application, 'Ghostty');
+
+    process.env.TERM_PROGRAM = 'Apple_Terminal';
+    const ctx2 = detectActivationContext();
+    assert.strictEqual(ctx2?.application, 'Terminal');
+
+    process.env.TERM_PROGRAM = 'vscode';
+    const ctx3 = detectActivationContext();
+    assert.strictEqual(ctx3?.application, 'Code');
+
+    delete process.env.TERM_PROGRAM;
+    process.env.GHOSTTY_RESOURCES_DIR = '/Applications/Ghostty.app/Contents/Resources/ghostty';
+    const ctx4 = detectActivationContext();
+    assert.strictEqual(ctx4?.application, 'Ghostty');
+    delete process.env.GHOSTTY_RESOURCES_DIR;
   });
 
   it('maps the always decision to the always HTTP response', (t, done) => {
@@ -855,4 +878,129 @@ describe('OpenCode Adapter', () => {
       }, 50);
     });
   });
+
+  it('syncs existing sessions on startup from client.session.list without waiting for a message event', (t, done) => {
+    let receivedSessionStarted = false;
+    let startedSessionId = '';
+
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true,
+        session: {
+          list: async () => [
+            { id: 'ses_startup_1', directory: '/tmp/my-proj', time: { updated: 1000 } }
+          ]
+        }
+      },
+      directory: '/tmp/my-proj'
+    };
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started') {
+            receivedSessionStarted = true;
+            startedSessionId = msg.sessionId ?? '';
+          }
+        }
+      });
+    });
+
+    server.listen(socketPath, () => {
+      const adapter = createAgentHUDAdapter(mockInput, socketPath, {
+        projectPath: '/tmp/my-proj'
+      });
+
+      setTimeout(() => {
+        try {
+          assert.strictEqual(receivedSessionStarted, true, 'session.started should be sent on startup');
+          assert.strictEqual(startedSessionId, 'ses_startup_1');
+          adapter.shutdown();
+          done();
+        } catch (err) {
+          adapter.shutdown();
+          done(err);
+        }
+      }, 150);
+    });
+  });
+
+  it('ends previous session and replaces it with new session when new session starts (/new or /clear)', (t, done) => {
+    const events: { type: string; sessionId: string }[] = [];
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started' || msg?.type === 'session.ended') {
+            events.push({ type: msg.type, sessionId: msg.sessionId ?? '' });
+          }
+        }
+      });
+    });
+
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true
+      }
+    };
+
+    server.listen(socketPath, () => {
+      const adapter = createAgentHUDAdapter(mockInput, socketPath, {
+        initialSessionId: 'ses_first',
+        projectPath: '/tmp/proj'
+      });
+
+      setTimeout(async () => {
+        // User runs /new or /clear -> session.created for ses_second
+        await adapter.hooks.event({
+          event: {
+            type: 'session.created',
+            properties: {
+              info: { id: 'ses_second', directory: '/tmp/proj', title: 'New session 2' }
+            }
+          }
+        });
+
+        setTimeout(() => {
+          try {
+            assert.deepStrictEqual(events, [
+              { type: 'session.started', sessionId: 'ses_first' },
+              { type: 'session.ended', sessionId: 'ses_first' },
+              { type: 'session.started', sessionId: 'ses_second' }
+            ]);
+            adapter.shutdown();
+            done();
+          } catch (err) {
+            adapter.shutdown();
+            done(err);
+          }
+        }, 50);
+      }, 50);
+    });
+  });
 });
+

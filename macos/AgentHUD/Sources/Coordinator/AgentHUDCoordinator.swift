@@ -8,6 +8,7 @@ final class AgentHUDCoordinator {
     let alertManager: AlertManager
     private var socketServer: SocketServer?
     private let activationService: SessionActivationService
+    private let sessionDisconnectDebounceMs: Int
     var onOpenHUD: (() -> Void)?
 
     init(
@@ -15,12 +16,14 @@ final class AgentHUDCoordinator {
         store: SessionStore = SessionStore(),
         notificationManager: NotificationManager = NotificationManager(),
         alertManager: AlertManager = AlertManager(),
-        activationService: SessionActivationService = NSRunningApplicationActivationService()
+        activationService: SessionActivationService = NSRunningApplicationActivationService(),
+        sessionDisconnectDebounceMs: Int = 3000
     ) {
         self.store = store
         self.notificationManager = notificationManager
         self.alertManager = alertManager
         self.activationService = activationService
+        self.sessionDisconnectDebounceMs = sessionDisconnectDebounceMs
 
         let resolvedPath: String
         if let socketPath {
@@ -89,9 +92,9 @@ final class AgentHUDCoordinator {
                 }
             },
             onConnectionChange: { [store] event in
-                Task { @MainActor in
+                Task { @MainActor [self] in
                     if case .disconnected(let id) = event {
-                        store.handleConnectionDisconnected(connectionID: id)
+                        store.handleConnectionDisconnected(connectionID: id, debounceMs: self.sessionDisconnectDebounceMs)
                     }
                 }
             }

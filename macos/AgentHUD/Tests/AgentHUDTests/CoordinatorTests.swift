@@ -138,6 +138,39 @@ struct CoordinatorTests {
         #expect(counter.taskComplete == 0)
     }
 
+    @Test func sessionSurvivesTransientDisconnectUntilReRegister() async throws {
+        let base = try makeBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let socketPath = AppSupport.directoryURL(in: base).appendingPathComponent("agent-hud.sock").path
+
+        let store = SessionStore()
+        let coordinator = AgentHUDCoordinator(socketPath: socketPath, store: store, sessionDisconnectDebounceMs: 100)
+        try coordinator.start()
+        defer { coordinator.stop() }
+
+        let start = IPCMessage(
+            version: 1, id: "m1", timestamp: Date(), agent: "agy", sessionId: "ses-x",
+            type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "proj"))
+        )
+
+        let client1 = try TestClient.connect(to: socketPath)
+        defer { client1.close() }
+        try send(start, via: client1)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(store.sessions["ses-x"] != nil)
+
+        client1.close() // daemon connection drops (HUD restart); session must not vanish immediately
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        #expect(store.sessions["ses-x"] != nil, "session must survive the transient gap inside the debounce window")
+
+        let client2 = try TestClient.connect(to: socketPath)
+        try send(start, via: client2) // daemon re-registers before the debounce fires
+        try await Task.sleep(nanoseconds: 150_000_000)
+        #expect(store.sessions["ses-x"] != nil, "re-register must cancel the pending cleanup")
+    }
+
     @Test func coordinatorWiresSocketServerToSessionStore() throws {
         let base = try makeBase()
         defer { try? FileManager.default.removeItem(at: base) }

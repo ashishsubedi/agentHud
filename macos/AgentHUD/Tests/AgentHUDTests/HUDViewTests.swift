@@ -60,14 +60,14 @@ struct HUDViewTests {
             IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "s2",
                        type: .sessionStarted,
                        payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "scripts"))),
-            connectionID: 1
+            connectionID: 2
         )
         store.handleMessage(
             IPCMessage(version: 1, id: "m3", timestamp: Date(), agent: "opencode", sessionId: "s2",
                        type: .permissionRequested,
                        payload: .permissionRequested(PermissionRequestedPayload(
-                           permissionId: "per1", tool: "bash", description: "test", command: "ls", workingDirectory: "/p"))),
-            connectionID: 1
+                            permissionId: "per1", tool: "bash", description: "test", command: "ls", workingDirectory: "/p"))),
+            connectionID: 2
         )
 
         let view = HUDView(store: store)
@@ -86,7 +86,7 @@ struct HUDViewTests {
             IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "s2",
                        type: .sessionStarted,
                        payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "scripts"))),
-            connectionID: 1
+            connectionID: 2
         )
 
         let view = HUDView(store: store)

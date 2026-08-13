@@ -182,4 +182,207 @@ describe('AGY Daemon', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('re-registers the session after the HUD socket drops (reconnect, no session flash)', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahud-daemon-recon-'));
+    const socketPath = path.join(tmpDir, 'hud.sock');
+    const pidDir = path.join(tmpDir, 'pids');
+    fs.mkdirSync(pidDir, { recursive: true });
+
+    let startedCount = 0;
+    let connCount = 0;
+    const server = createServer((socket) => {
+      connCount += 1;
+      let buffer = '';
+      socket.on('data', (data) => {
+        buffer += data.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = JSON.parse(line);
+          if (msg.type === 'hello') {
+            socket.write(JSON.stringify({ version: 1, type: 'hello.ack', serverVersion: '0.1.0' }) + '\n');
+          } else if (msg.type === 'session.started') {
+            startedCount += 1;
+            socket.destroy(); // simulate a HUD restart dropping the daemon's connection
+          }
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+
+    try {
+      const distDir = path.join(import.meta.dirname, '..', 'dist');
+      const child = spawn(process.execPath, [path.join(distDir, 'daemonRunner.js'), 'conv-recon', '/tmp/proj', 'proj'], {
+        env: { ...process.env, AGENT_HUD_SOCKET_PATH: socketPath, AGY_PID_DIR: pidDir, AGY_DAEMON_CHECK_MS: '50' },
+        stdio: 'ignore'
+      });
+
+      assert.strictEqual(
+        await waitUntil(() => startedCount >= 2, 6000),
+        true,
+        `daemon should reconnect and re-register (started=${startedCount}, conns=${connCount})`
+      );
+      assert.strictEqual(connCount, startedCount, 'one re-registration per connection');
+      assert.strictEqual(child.exitCode, null, 'daemon must stay alive across reconnects');
+    } finally {
+      server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('daemon sends session.ended and exits when parent agy process terminates', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahud-daemon-parent-'));
+    const socketPath = path.join(tmpDir, 'hud.sock');
+    const pidDir = path.join(tmpDir, 'pids');
+    fs.mkdirSync(pidDir, { recursive: true });
+
+    const events: string[] = [];
+    const server = createServer((socket) => {
+      let buffer = '';
+      socket.on('data', (data) => {
+        buffer += data.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = JSON.parse(line);
+          if (msg.type === 'hello') {
+            socket.write(JSON.stringify({ version: 1, type: 'hello.ack', serverVersion: '0.1.0' }) + '\n');
+          } else if (msg.type === 'session.started') {
+            events.push('started');
+          } else if (msg.type === 'session.ended') {
+            events.push('ended');
+          }
+        }
+      });
+      socket.on('close', () => events.push('closed'));
+    });
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+
+    // 1. Spawn a fake parent process (representing agy CLI)
+    const fakeAgyParent = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+
+    try {
+      const distDir = path.join(import.meta.dirname, '..', 'dist');
+      // Pass fakeAgyParent.pid as the 4th argument
+      const daemon = spawn(process.execPath, [
+        path.join(distDir, 'daemonRunner.js'),
+        'conv-parent-term',
+        '/tmp/proj',
+        'proj',
+        String(fakeAgyParent.pid)
+      ], {
+        env: { ...process.env, AGENT_HUD_SOCKET_PATH: socketPath, AGY_PID_DIR: pidDir, AGY_DAEMON_CHECK_MS: '50' },
+        stdio: 'ignore'
+      });
+
+      assert.strictEqual(
+        await waitUntil(() => events.includes('started'), 4000),
+        true,
+        'daemon should connect and send session.started'
+      );
+
+      // 2. Kill the parent process (simulate agy CLI exit / window close)
+      fakeAgyParent.kill('SIGTERM');
+
+      // 3. Daemon should detect parent death, send session.ended, and exit
+      assert.strictEqual(
+        await waitUntil(() => events.includes('ended'), 4000),
+        true,
+        'daemon should send session.ended when agy parent exits'
+      );
+
+      assert.strictEqual(
+        await waitUntil(() => daemon.exitCode !== null, 4000),
+        true,
+        'daemon should exit when agy parent process exits'
+      );
+      assert.strictEqual(daemon.exitCode, 0);
+    } finally {
+      fakeAgyParent.kill('SIGKILL');
+      server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('ends old conversation session and starts new session when conversation changes in same agy process', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahud-daemon-conv-change-'));
+    const socketPath = path.join(tmpDir, 'hud.sock');
+    const pidDir = path.join(tmpDir, 'pids');
+    fs.mkdirSync(pidDir, { recursive: true });
+
+    const events: { type: string; sessionId: string }[] = [];
+    const server = createServer((socket) => {
+      let buffer = '';
+      socket.on('data', (data) => {
+        buffer += data.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = JSON.parse(line);
+          if (msg.type === 'hello') {
+            socket.write(JSON.stringify({ version: 1, type: 'hello.ack', serverVersion: '0.1.0' }) + '\n');
+          } else if (msg.type === 'session.started' || msg.type === 'session.ended') {
+            events.push({ type: msg.type, sessionId: msg.sessionId });
+          }
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+
+    const prevSocket = process.env.AGENT_HUD_SOCKET_PATH;
+    const prevPidDir = process.env.AGY_PID_DIR;
+    const prevCheckMs = process.env.AGY_DAEMON_CHECK_MS;
+    process.env.AGENT_HUD_SOCKET_PATH = socketPath;
+    process.env.AGY_PID_DIR = pidDir;
+    process.env.AGY_DAEMON_CHECK_MS = '50';
+
+    const fakeAgyParent = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+
+    try {
+      const { spawnDaemonIfNeeded } = await import('../dist/adapter.js');
+
+      // 1. First invocation on conv-1
+      spawnDaemonIfNeeded('conv-1', '/tmp/proj', 'proj', {
+        parentPid: fakeAgyParent.pid
+      });
+
+      assert.strictEqual(
+        await waitUntil(() => events.some(e => e.type === 'session.started' && e.sessionId === 'conv-1'), 4000),
+        true,
+        'first conversation should connect and start'
+      );
+
+      // 2. User starts new conversation conv-2 in the same AGY process
+      spawnDaemonIfNeeded('conv-2', '/tmp/proj', 'proj', {
+        parentPid: fakeAgyParent.pid
+      });
+
+      assert.strictEqual(
+        await waitUntil(() => events.some(e => e.type === 'session.ended' && e.sessionId === 'conv-1'), 4000),
+        true,
+        'old conversation session should end'
+      );
+
+      assert.strictEqual(
+        await waitUntil(() => events.some(e => e.type === 'session.started' && e.sessionId === 'conv-2'), 4000),
+        true,
+        'new conversation session should start'
+      );
+    } finally {
+      if (prevSocket !== undefined) process.env.AGENT_HUD_SOCKET_PATH = prevSocket;
+      else delete process.env.AGENT_HUD_SOCKET_PATH;
+      if (prevPidDir !== undefined) process.env.AGY_PID_DIR = prevPidDir;
+      else delete process.env.AGY_PID_DIR;
+      if (prevCheckMs !== undefined) process.env.AGY_DAEMON_CHECK_MS = prevCheckMs;
+      else delete process.env.AGY_DAEMON_CHECK_MS;
+      fakeAgyParent.kill('SIGKILL');
+      server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
+

@@ -43,8 +43,8 @@ struct SessionStoreTests {
             IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "s1",
                        type: .sessionStarted,
                        payload: .sessionStarted(SessionStartedPayload(
-                           projectPath: "/p", displayName: "proj",
-                           activationContext: SessionActivationContext(application: "Ghostty", pid: 36528)))),
+                            projectPath: "/p", displayName: "proj",
+                            activationContext: SessionActivationContext(application: "Ghostty", pid: 36528)))),
             connectionID: 1
         )
         #expect(store.sessions["s1"]?.activationContext == SessionActivationContext(application: "Ghostty", pid: 36528))
@@ -53,7 +53,7 @@ struct SessionStoreTests {
             IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "s2",
                        type: .sessionStarted,
                        payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "other"))),
-            connectionID: 1
+            connectionID: 2
         )
         #expect(store.sessions["s2"]?.activationContext == nil)
     }
@@ -64,7 +64,7 @@ struct SessionStoreTests {
             IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "s1",
                        type: .sessionStarted,
                        payload: .sessionStarted(SessionStartedPayload(
-                           projectPath: "/p", displayName: "proj", branch: "feature/x"))),
+                            projectPath: "/p", displayName: "proj", branch: "feature/x"))),
             connectionID: 1
         )
         #expect(store.sessions["s1"]?.branch == "feature/x")
@@ -73,7 +73,7 @@ struct SessionStoreTests {
             IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "s2",
                        type: .sessionStarted,
                        payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "other"))),
-            connectionID: 1
+            connectionID: 2
         )
         #expect(store.sessions["s2"]?.branch == nil)
     }
@@ -90,7 +90,7 @@ struct SessionStoreTests {
             IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "s2",
                        type: .sessionStarted,
                        payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "b"))),
-            connectionID: 1
+            connectionID: 2
         )
         #expect(store.sessionOrder == ["s1", "s2"])
 
@@ -251,8 +251,58 @@ struct SessionStoreTests {
         #expect(store.sessionOrder == ["ses_1"])
 
         // Disconnect connection 1 (daemon). Now all connections are gone, session should be removed.
-        store.handleConnectionDisconnected(connectionID: 1)
+        store.handleConnectionDisconnected(connectionID: 1, debounceMs: 0)
         #expect(store.sessions["ses_1"] == nil)
+        #expect(store.sessionOrder.isEmpty)
+    }
+
+    @Test func sessionDisconnectDebouncePreservesSessionDuringTemporaryReconnectHandoff() async throws {
+        let store = SessionStore()
+        let startMsg1 = IPCMessage(
+            version: 1, id: "msg-1", timestamp: Date(), agent: "agy",
+            sessionId: "ses_handoff", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        store.handleMessage(startMsg1, connectionID: 1)
+        #expect(store.sessions["ses_handoff"] != nil)
+
+        // Ephemeral connection 1 disconnects with a 50ms debounce
+        store.handleConnectionDisconnected(connectionID: 1, debounceMs: 50)
+        // Session should STILL be visible in the store during the debounce window
+        #expect(store.sessions["ses_handoff"] != nil)
+
+        // New persistent connection 2 arrives after 20ms (before debounce fires)
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let startMsg2 = IPCMessage(
+            version: 1, id: "msg-2", timestamp: Date(), agent: "agy",
+            sessionId: "ses_handoff", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        store.handleMessage(startMsg2, connectionID: 2)
+
+        // Wait past the original 50ms debounce window
+        try await Task.sleep(nanoseconds: 60_000_000)
+        // Session should remain in the store because connection 2 cancelled the cleanup!
+        #expect(store.sessions["ses_handoff"] != nil)
+        #expect(store.sessionOrder == ["ses_handoff"])
+    }
+
+    @Test func sessionEndedImmediatelyRemovesSessionWithoutWaitingForDebounce() {
+        let store = SessionStore()
+        let startMsg = IPCMessage(
+            version: 1, id: "msg-1", timestamp: Date(), agent: "agy",
+            sessionId: "ses_immediate", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        store.handleMessage(startMsg, connectionID: 1)
+        #expect(store.sessions["ses_immediate"] != nil)
+
+        let endMsg = IPCMessage(
+            version: 1, id: "msg-2", timestamp: Date(), agent: "agy",
+            sessionId: "ses_immediate", type: .sessionEnded, payload: .sessionEnded
+        )
+        store.handleMessage(endMsg, connectionID: 1)
+        #expect(store.sessions["ses_immediate"] == nil)
         #expect(store.sessionOrder.isEmpty)
     }
 
@@ -394,9 +444,9 @@ struct SessionStoreTests {
             IPCMessage(version: 1, id: "s2", timestamp: Date(), agent: "opencode",
                        sessionId: "ses_2", type: .sessionStarted,
                        payload: .sessionStarted(SessionStartedPayload(projectPath: "/p", displayName: "b"))),
-            connectionID: 1
+            connectionID: 2
         )
-        store.handleMessage(makeQuestionMessage(questionId: "que_2", sessionId: "ses_2"), connectionID: 1)
+        store.handleMessage(makeQuestionMessage(questionId: "que_2", sessionId: "ses_2"), connectionID: 2)
 
         store.handleMessage(
             IPCMessage(version: 1, id: "e1", timestamp: Date(), agent: "opencode",
@@ -432,5 +482,29 @@ struct SessionStoreTests {
             connectionID: 1
         )
         #expect(store.statusIconName == "shield")
+    }
+
+    @Test func sessionStartedFromSameConnectionRetiresPreviousSolelyOwnedSession() {
+        let store = SessionStore()
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses_old",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "old"))),
+            connectionID: 1
+        )
+        #expect(store.sessions.count == 1)
+        #expect(store.sessionOrder == ["ses_old"])
+
+        // Same connection starts a new session (e.g. /new or /clear)
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "ses_new",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "new"))),
+            connectionID: 1
+        )
+        #expect(store.sessions.count == 1)
+        #expect(store.sessions["ses_old"] == nil)
+        #expect(store.sessions["ses_new"] != nil)
+        #expect(store.sessionOrder == ["ses_new"])
     }
 }

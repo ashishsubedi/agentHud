@@ -9,6 +9,7 @@ export interface AgySessionParams {
   displayName: string;
   socketPath?: string;
   autoCloseMs?: number;
+  parentPid?: number;
 }
 
 export interface AgySessionHandle {
@@ -26,8 +27,8 @@ export function getDefaultSocketPath(): string {
 
 export async function ensureAgySession(params: AgySessionParams): Promise<AgySessionHandle> {
   const socketPath = params.socketPath || getDefaultSocketPath();
-  const activationContext = detectActivationContext();
-  const branch = getGitBranch(params.projectPath);
+  const activationContext = detectActivationContext(params.parentPid);
+  const branch = params.projectPath ? getGitBranch(params.projectPath) : undefined;
 
   return new Promise<AgySessionHandle>((resolve, reject) => {
     let client: Socket;
@@ -43,6 +44,12 @@ export async function ensureAgySession(params: AgySessionParams): Promise<AgySes
     client.on('error', (err) => {
       if (!handle) {
         reject(err);
+      }
+    });
+
+    client.on('close', () => {
+      if (!handle) {
+        reject(new Error('socket closed before handshake'));
       }
     });
 
@@ -119,8 +126,15 @@ export async function ensureAgySession(params: AgySessionParams): Promise<AgySes
                   type: 'session.ended',
                   payload: {}
                 };
-                try { client.write(JSON.stringify(endMsg) + '\n'); } catch {}
-                setTimeout(() => client.destroy(), 50);
+                try {
+                  client.write(JSON.stringify(endMsg) + '\n', () => {
+                    setTimeout(() => {
+                      try { client.destroy(); } catch {}
+                    }, 25);
+                  });
+                } catch {
+                  try { client.destroy(); } catch {}
+                }
               }
             };
             resolve(handle);

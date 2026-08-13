@@ -13,6 +13,10 @@ export interface OpenCodePluginInput {
       reply: (params: { requestID: string; answers: string[][] }) => Promise<unknown>;
       reject: (params: { requestID: string }) => Promise<unknown>;
     };
+    session?: {
+      list?: (params?: { directory?: string; roots?: boolean }) => Promise<unknown>;
+      get?: (params: { path: { id: string } }) => Promise<unknown>;
+    };
   };
   directory?: string;
   project?: { name?: string };
@@ -43,9 +47,12 @@ function extractSessionId(event: Record<string, any>): string | undefined {
   if (!event) return undefined;
 
   if (typeof event.properties?.sessionID === 'string') return event.properties.sessionID;
+  if (typeof event.properties?.sessionId === 'string') return event.properties.sessionId;
   if (typeof event.sessionID === 'string') return event.sessionID;
+  if (typeof event.sessionId === 'string') return event.sessionId;
 
-  const type = event.type || '';
+  const props = event.properties || event.payload?.properties || event.payload;
+  const type = event.type || event.payload?.type || '';
   if (
     type === 'session.created' ||
     type === 'session.started' ||
@@ -55,7 +62,7 @@ function extractSessionId(event: Record<string, any>): string | undefined {
     type === 'session.status' ||
     type === 'session.updated'
   ) {
-    const id = event.properties?.id || event.properties?.info?.id || event.id;
+    const id = props?.id || props?.info?.id || props?.session?.id || props?.sessionID || props?.sessionId || event.id;
     if (
       typeof id === 'string' &&
       !id.startsWith('per_') &&
@@ -75,22 +82,44 @@ export function createAgentHUDAdapter(
   socketPath?: string,
   options?: AdapterOptions
 ) {
-  const activeSessions = new Set<string>();
+  let currentSessionId: string | null = options?.initialSessionId || null;
   const subagentSessions = new Set<string>();
   const activationContext = detectActivationContext();
 
   const projectPath = options?.projectPath || input.directory || process.cwd();
   const displayName = options?.displayName || input.project?.name || path.basename(projectPath) || 'opencode';
 
+  async function syncExistingSessions() {
+    try {
+      if (typeof input.client?.session?.list === 'function') {
+        const res = await input.client.session.list({ directory: projectPath, roots: true });
+        const list = Array.isArray(res) ? res : Array.isArray((res as any)?.data) ? (res as any).data : [];
+        const rootSessions = list.filter((s: any) => !s?.parent_id && !s?.parentID && !s?.info?.parentID);
+        if (rootSessions.length > 0) {
+          const sorted = [...rootSessions].sort((a: any, b: any) => {
+            const timeA = a?.time?.updated || a?.updated_at || a?.time?.created || a?.created_at || 0;
+            const timeB = b?.time?.updated || b?.updated_at || b?.time?.created || b?.created_at || 0;
+            return Number(timeB) - Number(timeA);
+          });
+          const active = sorted[0];
+          const activeId = active?.id || active?.info?.id;
+          if (activeId && typeof activeId === 'string') {
+            registerSession(activeId);
+          }
+        }
+      }
+    } catch {
+      // Ignore session list error
+    }
+  }
+
   const hudClient = new AgentHUDClient({
     socketPath,
     onConnect: () => {
-      if (options?.initialSessionId) {
-        addActiveSession(options.initialSessionId);
+      if (currentSessionId) {
+        hudClient.sendSessionStarted(currentSessionId, projectPath, displayName, getGitBranch(projectPath), activationContext);
       }
-      for (const sid of activeSessions) {
-        hudClient.sendSessionStarted(sid, projectPath, displayName, getGitBranch(projectPath), activationContext);
-      }
+      syncExistingSessions();
     },
     onPermissionResolve: async (sessionId, permissionId, decision) => {
       try {
@@ -118,21 +147,26 @@ export function createAgentHUDAdapter(
     }
   });
 
-  function addActiveSession(sessionId: string): boolean {
-    if (!sessionId || sessionId.startsWith('per_') || sessionId.startsWith('msg_') || sessionId.startsWith('part_') || sessionId.startsWith('call_')) return false;
-    if (subagentSessions.has(sessionId)) return false;
-    if (activeSessions.has(sessionId)) return false;
-    activeSessions.add(sessionId);
-    return true;
-  }
-
   function registerSession(sessionId: string) {
-    if (addActiveSession(sessionId) && hudClient.connected) {
+    if (!sessionId || sessionId.startsWith('per_') || sessionId.startsWith('msg_') || sessionId.startsWith('part_') || sessionId.startsWith('call_')) return;
+    if (subagentSessions.has(sessionId)) return;
+
+    if (currentSessionId && currentSessionId !== sessionId) {
+      if (hudClient.connected) {
+        hudClient.sendSessionEnded(currentSessionId);
+      }
+    }
+
+    const isNew = currentSessionId !== sessionId;
+    currentSessionId = sessionId;
+
+    if (isNew && hudClient.connected) {
       hudClient.sendSessionStarted(sessionId, projectPath, displayName, getGitBranch(projectPath), activationContext);
     }
   }
 
   hudClient.connect();
+  syncExistingSessions();
 
   return {
     hudClient,
@@ -154,7 +188,9 @@ export function createAgentHUDAdapter(
         if (type === 'session.ended' || type === 'session.deleted') {
           if (sid && hudClient.connected) {
             hudClient.sendSessionEnded(sid);
-            activeSessions.delete(sid);
+            if (currentSessionId === sid) {
+              currentSessionId = null;
+            }
           }
           return;
         }

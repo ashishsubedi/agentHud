@@ -90,6 +90,43 @@ export function isDaemonAlive(pid: number): boolean {
   }
 }
 
+export function isProcessAlive(pid: number): boolean {
+  if (!pid || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: any) {
+    return err?.code === 'EPERM';
+  }
+}
+
+export function findAgyOrParentPid(startPid: number = process.ppid): number {
+  if (!startPid || startPid <= 1) return startPid;
+  let cur = startPid;
+  let fallback = startPid;
+  while (cur && cur > 1) {
+    try {
+      const res = spawnSync('ps', ['-o', 'ppid=,command=', '-p', String(cur)], {
+        encoding: 'utf8',
+        timeout: 2000
+      });
+      if (!res.stdout || res.status !== 0) break;
+      const line = res.stdout.trim();
+      const match = line.match(/^(\d+)\s+(.*)$/);
+      if (!match) break;
+      const ppid = parseInt(match[1], 10);
+      const cmd = match[2];
+      if (cmd.includes('agy') || cmd.includes('antigravity')) {
+        return cur;
+      }
+      cur = ppid;
+    } catch {
+      break;
+    }
+  }
+  return fallback;
+}
+
 export function touchPidFile(conversationId: string): void {
   const pidFile = getPidFilePath(conversationId);
   try {
@@ -100,26 +137,43 @@ export function touchPidFile(conversationId: string): void {
   } catch {}
 }
 
-export function spawnDaemonIfNeeded(conversationId: string, projectPath: string, displayName: string, options?: { skipDaemon?: boolean }): void {
-  if (options?.skipDaemon || process.env.NODE_ENV === 'test') return;
+export function spawnDaemonIfNeeded(
+  conversationId: string,
+  projectPath: string,
+  displayName: string,
+  options?: { skipDaemon?: boolean; parentPid?: number }
+): void {
+  if (options?.skipDaemon || (process.env.NODE_ENV === 'test' && !options?.parentPid)) return;
 
-  const pidFile = getPidFilePath(conversationId);
+  const parentPid = options?.parentPid || findAgyOrParentPid(process.ppid);
+  const instanceKey = parentPid ? `p${parentPid}` : conversationId;
+  const pidFile = getPidFilePath(instanceKey);
+
   try {
     if (fs.existsSync(pidFile)) {
-      const pidStr = fs.readFileSync(pidFile, 'utf8').trim();
+      const content = fs.readFileSync(pidFile, 'utf8').trim();
+      const [pidStr, activeConvId] = content.split(':');
       const pid = parseInt(pidStr, 10);
       if (!isNaN(pid) && isDaemonAlive(pid)) {
-        touchPidFile(conversationId);
-        return; // Daemon already running!
+        if (!activeConvId || activeConvId === conversationId) {
+          touchPidFile(instanceKey);
+          return; // Daemon already running for this conversation!
+        }
+        // Active conversation changed for this parent PID -> fall through to spawn new conversation daemon!
       }
-      // Stale or foreign pid: fall through to spawn.
     }
   } catch {}
 
   try {
     const currentDir = path.dirname(fileURLToPath(import.meta.url));
     const daemonPath = path.join(currentDir, 'daemonRunner.js');
-    const child = spawn(process.execPath, [daemonPath, conversationId, projectPath, displayName], {
+    const child = spawn(process.execPath, [
+      daemonPath,
+      conversationId,
+      projectPath,
+      displayName,
+      String(parentPid)
+    ], {
       detached: true,
       stdio: 'ignore'
     });
