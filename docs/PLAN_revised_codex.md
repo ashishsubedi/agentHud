@@ -907,6 +907,9 @@ The store must handle:
 * permission resolution
 * duplicate detection
 * stale permission rejection
+* connection-disconnect cleanup with a debounce window (see §37 — a session
+  is kept alive across a transient connection drop so a reconnecting adapter
+  does not make the row flash)
 
 Use Swift concurrency appropriately.
 
@@ -1355,6 +1358,30 @@ During disconnection:
 * do not build an unbounded queue
 * permission requests must have a bounded handoff window
 * if the HUD cannot receive a permission request safely, preserve OpenCode's native permission behavior
+
+### Verified finding (2026-08-13) — reconnect and session ownership
+
+A session row in the HUD is owned by **live socket connections**. A dropped
+socket is not a session end:
+
+* The adapter side (OpenCode `client.ts`, AGY `daemonRunner.ts`) must
+  reconnect with backoff and **re-send `session.started` once per connection**
+  for every still-active session. Never send `session.ended` for a transient
+  socket drop — that deletes the row from the HUD.
+* The HUD side must not remove a session the instant its last connection
+  drops. `SessionStore.handleConnectionDisconnected` supports a debounce
+  window (Coordinator default 3000 ms): a reconnect (or any
+  `session.started`/`session.updated`/`session.ended`) within the window
+  cancels the pending cleanup. Pending permissions/questions on a dropped
+  connection still expire immediately.
+* The debounce cleanup must write the connection-removed session back into
+  the store; otherwise the emptiness check that gates removal is always
+  false and the session leaks forever.
+
+Regression pins: AGY `test/daemon.test.ts` (daemon re-registers after a HUD
+socket drop) and `CoordinatorTests.swift`
+`sessionSurvivesTransientDisconnectUntilReRegister` (drop → gap →
+re-register end to end).
 
 ---
 

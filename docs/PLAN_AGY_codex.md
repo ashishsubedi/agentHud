@@ -10,6 +10,65 @@
 
 ---
 
+# 58.5 Key Findings & Updates (2026-08-13)
+
+> These findings supersede any plan text that assumed an ephemeral hook
+> connection can own session registration.
+
+## Session-row flash — root cause
+
+A session's row in the HUD is owned by **live socket connections**
+(`connectionIDs`). The AGY daemon is the session's persistent owner, but the
+original daemon had **no reconnect**. After an Agent HUD restart the socket
+dropped the daemon's connection; the daemon kept its pid file and ran as a
+zombie, so `spawnDaemonIfNeeded` never replaced it. Every subsequent tool
+call opened an ephemeral connection that re-sent `session.started` (row
+appears) and closed ~25 ms later (row removed — no other live connection).
+Result: the HUD row flashed on every tool call for the rest of the AGY
+session.
+
+## Fix (verified 2026-08-13)
+
+1. **Daemon reconnect + re-register** (`integrations/agy/src/daemonRunner.ts`):
+   a socket drop is **not** ownership loss. Reconnect with backoff
+   (500 ms → 15 s) and re-send `session.started` + `session.updated` on every
+   reconnect. Ownership is still defined only by the pid file; parent-death
+   and inactivity exit paths are unchanged. `daemon.ts` now rejects on
+   close-before-handshake so a dropped handshake cannot hang the reconnect
+   loop.
+2. **HUD disconnect debounce** (`SessionStore` + `Coordinator`): never remove
+   a session the instant its last connection drops. A debounce window
+   (default 3000 ms, configurable) covers the drop → reconnect gap; any
+   `session.started` / `session.updated` / `session.ended` cancels the pending
+   cleanup. Pending permissions/questions on a dropped connection still
+   expire immediately (debounce affects session removal only).
+3. **Store write-back** (bug found during the fix): the debounce branch must
+   write the connection-removed session back into the store, or the cleanup
+   task's `connectionIDs.isEmpty` check is always false and the session leaks
+   forever.
+
+## Test gaps that let the regression escape
+
+- No test drove a **server dropping the daemon's socket**; every prior daemon
+  test either kept the daemon's connection alive or tested an exit path.
+- The debounce was exercised directly on `SessionStore` with an explicit
+  `debounceMs`, never through the Coordinator — production never passed
+  `debounceMs > 0`, so the store tests passed while the production path still
+  removed sessions instantly.
+- The debounce-preserve test always re-registered before the debounce fired,
+  so it never asserted eventual removal; the write-back bug was invisible.
+
+## Regression pins
+
+- `test/daemon.test.ts`: `re-registers the session after the HUD socket drops
+  (reconnect, no session flash)` — asserts `session.started` is sent once per
+  connection across a drop/reconnect and the daemon stays alive.
+- `CoordinatorTests.swift`: `sessionSurvivesTransientDisconnectUntilReRegister`
+  — end-to-end through the real socket: drop → gap → re-register must not
+  remove the row.
+
+---
+
 # 58. M10 Objective
 
 Extend Agent HUD's agent-agnostic architecture to support:
@@ -874,6 +933,26 @@ native AGY permission remains available
 
 if the AGY architecture permits it.
 
+### Agent HUD restarts (verified 2026-08-13)
+
+The daemon's socket is dropped, but a socket drop is **not** session end and
+**not** ownership loss. The daemon must:
+
+```text
+socket drop
+ ↓
+reconnect with backoff (500 ms → 15 s)
+ ↓
+re-send session.started + session.updated
+ ↓
+row reappears, session identity preserved
+```
+
+The HUD side must not remove the session the instant its last connection
+drops — a disconnect debounce (default 3000 ms) covers the reconnect gap.
+Never send `session.ended` for a transient socket drop; `session.ended` is
+reserved for parent-exit, inactivity, and explicit stop.
+
 ### AGY exits
 
 ```text
@@ -1028,7 +1107,8 @@ the purpose of Agent HUD.
 
 ```text
 [ ] Agent HUD unavailable
-[ ] Agent HUD disconnect
+[x] Agent HUD restart → daemon reconnects + re-registers (no session flash)
+[x] disconnect debounce preserves the session across the reconnect gap
 [ ] AGY exits
 [ ] stale permission
 [ ] duplicate permission
@@ -1160,7 +1240,7 @@ If PASS:
 * [ ] AGY Deny round trip works.
 * [ ] Multiple AGY sessions work.
 * [ ] Mixed AGY/OpenCode sessions work.
-* [ ] Disconnect behavior works.
+* [x] Disconnect behavior works: daemon reconnects + re-registers after a HUD socket drop; the row does not flash.
 * [ ] TDD suite passes.
 
 ---
