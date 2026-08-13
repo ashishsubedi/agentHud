@@ -67,6 +67,7 @@ struct HUDView: View {
                                 request: request,
                                 sessionDisplayName: session?.displayName ?? request.sessionId,
                                 projectPath: session?.projectPath,
+                                agent: session?.agent,
                                 isActivatable: session?.activationContext != nil,
                                 onActivate: {
                                     if let onActivateSession {
@@ -77,7 +78,7 @@ struct HUDView: View {
                                 if let onResolveQuestion {
                                     onResolveQuestion(request.questionId, decision, answers)
                                 } else {
-                                    store.resolveQuestion(id: request.questionId, decision: decision, answers: answers)
+                                    _ = store.resolveQuestion(id: request.questionId, decision: decision, answers: answers)
                                 }
                             }
                         }
@@ -95,6 +96,7 @@ struct HUDView: View {
                                 request: request,
                                 sessionDisplayName: session?.displayName ?? request.sessionId,
                                 projectPath: session?.projectPath,
+                                agent: session?.agent,
                                 isActivatable: session?.activationContext != nil,
                                 onActivate: {
                                     if let onActivateSession {

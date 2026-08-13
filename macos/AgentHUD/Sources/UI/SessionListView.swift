@@ -33,6 +33,16 @@ struct SessionListView: View {
                     .cornerRadius(4)
             }
 
+            if !session.agent.isEmpty {
+                Text(session.agent)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.06))
+                    .cornerRadius(4)
+            }
+
             Spacer()
 
             if let tool = session.currentTool, !tool.isEmpty {
@@ -48,9 +58,10 @@ struct SessionListView: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
         }
+        .padding(.horizontal, 4)
         .padding(.vertical, 4)
 
-        if let onActivate, session.activationContext != nil {
+        if let onActivate {
             Button {
                 onActivate(session)
             } label: {
@@ -58,10 +69,25 @@ struct SessionListView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SessionRowButtonStyle())
             .accessibilityLabel("Open \(session.displayName) session")
         } else {
             content
         }
+    }
+}
+
+private struct SessionRowButtonStyle: ButtonStyle {
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(configuration.isPressed ? Color.primary.opacity(0.12) : (isHovered ? Color.primary.opacity(0.05) : Color.clear))
+            )
+            .onHover { hovering in
+                isHovered = hovering
+            }
     }
 }

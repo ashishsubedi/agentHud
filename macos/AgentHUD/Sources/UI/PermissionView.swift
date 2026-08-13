@@ -4,6 +4,7 @@ struct PermissionView: View {
     let request: PermissionRequest
     var sessionDisplayName: String? = nil
     var projectPath: String? = nil
+    var agent: String? = nil
     var isActivatable: Bool = false
     var onActivate: (() -> Void)? = nil
     var onResolve: ((PermissionDecision) -> Void)?
@@ -17,6 +18,15 @@ struct PermissionView: View {
                         .frame(width: 8, height: 8)
                     Text(sessionDisplayName)
                         .font(.caption.bold())
+                    if let agent, !agent.isEmpty {
+                        Text(agent)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.primary.opacity(0.06))
+                            .cornerRadius(4)
+                    }
                     if let projectPath, !projectPath.isEmpty {
                         Text(projectPath)
                             .font(.caption2)
@@ -27,7 +37,7 @@ struct PermissionView: View {
                 }
                 .padding(.bottom, 2)
 
-                if isActivatable, let onActivate {
+                if let onActivate {
                     Button {
                         onActivate()
                     } label: {

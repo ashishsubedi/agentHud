@@ -1,4 +1,4 @@
-import { handleAgyHookPayload, handleAgyPreInvocation, handleAgyStop } from './adapter.ts';
+import { handleAgyHookPayload, handleAgyPreInvocation, handleAgyStop } from './adapter.js';
 
 async function main() {
   let stdinBuffer = '';

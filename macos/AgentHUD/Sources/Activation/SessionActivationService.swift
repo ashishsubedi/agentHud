@@ -25,7 +25,12 @@ struct NSRunningApplicationActivationService: SessionActivationService {
             }
         }
         self.activateApp = activateApp ?? { pid in
-            NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+            guard let app = NSRunningApplication(processIdentifier: pid) else { return }
+            if #available(macOS 14.0, *) {
+                app.activate()
+            } else {
+                app.activate(options: [.activateIgnoringOtherApps])
+            }
         }
     }
 

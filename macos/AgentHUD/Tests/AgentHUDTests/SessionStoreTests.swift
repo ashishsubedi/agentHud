@@ -229,6 +229,64 @@ struct SessionStoreTests {
         #expect(store.permissions["per_1"]?.state == .expired)
     }
 
+    @Test func sessionWithMultipleConnectionsSurvivesDisconnectOfOne() {
+        let store = SessionStore()
+        let startMsg1 = IPCMessage(
+            version: 1, id: "msg-1", timestamp: Date(), agent: "agy",
+            sessionId: "ses_1", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        store.handleMessage(startMsg1, connectionID: 1)
+
+        let startMsg2 = IPCMessage(
+            version: 1, id: "msg-2", timestamp: Date(), agent: "agy",
+            sessionId: "ses_1", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        store.handleMessage(startMsg2, connectionID: 2)
+
+        // Disconnect connection 2 (e.g. ephemeral hook). Connection 1 (daemon) is still alive.
+        store.handleConnectionDisconnected(connectionID: 2)
+        #expect(store.sessions["ses_1"] != nil)
+        #expect(store.sessionOrder == ["ses_1"])
+
+        // Disconnect connection 1 (daemon). Now all connections are gone, session should be removed.
+        store.handleConnectionDisconnected(connectionID: 1)
+        #expect(store.sessions["ses_1"] == nil)
+        #expect(store.sessionOrder.isEmpty)
+    }
+
+    @Test func sessionStartedForExistingSessionPreservesStatusAndMergesConnection() {
+        let store = SessionStore()
+        let startMsg1 = IPCMessage(
+            version: 1, id: "msg-1", timestamp: Date(), agent: "agy",
+            sessionId: "ses_1", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        store.handleMessage(startMsg1, connectionID: 1)
+
+        let updateMsg = IPCMessage(
+            version: 1, id: "msg-2", timestamp: Date(), agent: "agy",
+            sessionId: "ses_1", type: .sessionUpdated,
+            payload: .sessionUpdated(SessionUpdatedPayload(status: "working", currentTool: "run_command"))
+        )
+        store.handleMessage(updateMsg, connectionID: 1)
+        #expect(store.sessions["ses_1"]?.status == .working)
+        #expect(store.sessions["ses_1"]?.currentTool == "run_command")
+
+        // Ephemeral hook sends sessionStarted on connection 2
+        let startMsg2 = IPCMessage(
+            version: 1, id: "msg-3", timestamp: Date(), agent: "agy",
+            sessionId: "ses_1", type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "proj"))
+        )
+        store.handleMessage(startMsg2, connectionID: 2)
+
+        // Status and current tool should be preserved!
+        #expect(store.sessions["ses_1"]?.status == .working)
+        #expect(store.sessions["ses_1"]?.currentTool == "run_command")
+    }
+
     @Test func statusIconNameReflectsState() {
         let store = SessionStore()
         #expect(store.statusIconName == "shield")

@@ -28,28 +28,43 @@ final class SessionStore {
         switch message.payload {
         case .sessionStarted(let payload):
             guard let sessionId = message.sessionId else { return }
-            if sessions[sessionId] == nil {
+            if var existing = sessions[sessionId] {
+                existing.displayName = payload.displayName
+                if let projectPath = payload.projectPath, !projectPath.isEmpty {
+                    existing.projectPath = projectPath
+                }
+                if let branch = payload.branch {
+                    existing.branch = branch
+                }
+                if let activationContext = payload.activationContext {
+                    existing.activationContext = activationContext
+                }
+                existing.connectionIDs.insert(connectionID)
+                existing.lastUpdated = message.timestamp
+                sessions[sessionId] = existing
+            } else {
                 sessionOrder.append(sessionId)
+                let session = AgentSession(
+                    sessionId: sessionId,
+                    agent: message.agent,
+                    displayName: payload.displayName,
+                    projectPath: payload.projectPath ?? "",
+                    branch: payload.branch,
+                    status: .idle,
+                    currentTool: nil,
+                    connectionIDs: [connectionID],
+                    lastUpdated: message.timestamp,
+                    activationContext: payload.activationContext
+                )
+                sessions[sessionId] = session
             }
-            let session = AgentSession(
-                sessionId: sessionId,
-                agent: message.agent,
-                displayName: payload.displayName,
-                projectPath: payload.projectPath ?? "",
-                branch: payload.branch,
-                status: .idle,
-                currentTool: nil,
-                connectionID: connectionID,
-                lastUpdated: message.timestamp,
-                activationContext: payload.activationContext
-            )
-            sessions[sessionId] = session
 
         case .sessionUpdated(let payload):
             guard let sessionId = message.sessionId, var session = sessions[sessionId] else { return }
             let status = SessionStatus(rawValue: payload.status) ?? .idle
             session.status = status
             session.currentTool = payload.currentTool
+            session.connectionIDs.insert(connectionID)
             session.lastUpdated = message.timestamp
             sessions[sessionId] = session
 
@@ -142,8 +157,15 @@ final class SessionStore {
                 questionOrder.removeAll { $0 == key }
             }
         }
-        sessions = sessions.filter { $0.value.connectionID != connectionID }
-        sessionOrder = sessionOrder.filter { sessions[$0] != nil }
+        for (sessionId, var session) in sessions {
+            session.connectionIDs.remove(connectionID)
+            if session.connectionIDs.isEmpty {
+                sessions.removeValue(forKey: sessionId)
+                sessionOrder.removeAll { $0 == sessionId }
+            } else {
+                sessions[sessionId] = session
+            }
+        }
     }
 
     func resolveQuestion(id: String, decision: QuestionDecision, answers: [[String]] = []) -> QuestionRequest? {

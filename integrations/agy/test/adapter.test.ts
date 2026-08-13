@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { createServer } from 'node:net';
-import { handleAgyHookPayload, parseAgyHookInput, isDangerousCommand } from '../src/adapter.ts';
+import { handleAgyHookPayload, handleAgyPreInvocation, handleAgyStop, parseAgyHookInput, isDangerousCommand } from '../dist/adapter.js';
 
 describe('AGY Adapter', () => {
   it('parses agy PreToolUse input correctly', () => {
@@ -38,16 +38,49 @@ describe('AGY Adapter', () => {
     assert.strictEqual(isDangerousCommand('swift test'), false);
   });
 
-  it('auto-allows non-dangerous commands with permission overrides', async () => {
-    const input = {
-      toolCall: { name: 'run_command', args: { CommandLine: 'git status' } },
-      stepIdx: 1,
-      conversationId: 'conv-456',
-      workspacePaths: ['/Users/test/demo']
-    };
+  it('auto-allows non-dangerous commands and updates session status', async () => {
+    const socketPath = `/tmp/test-agent-hud-safe-${Date.now()}.sock`;
+    let sessionUpdatedWorking = false;
+    let toolName: string | undefined;
 
-    const result = await handleAgyHookPayload(input, { skipDaemon: true });
-    assert.deepStrictEqual(result, { decision: 'allow', permissionOverrides: ['*'] });
+    const server = createServer((socket) => {
+      let buffer = '';
+      socket.on('data', (data) => {
+        buffer += data.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = JSON.parse(line);
+          if (msg.type === 'hello') {
+            socket.write(JSON.stringify({ version: 1, type: 'hello.ack', serverVersion: '0.1.0' }) + '\n');
+          } else if (msg.type === 'session.updated') {
+            if (msg.payload.status === 'working') {
+              sessionUpdatedWorking = true;
+              toolName = msg.payload.currentTool;
+            }
+          }
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+
+    try {
+      const input = {
+        toolCall: { name: 'run_command', args: { CommandLine: 'git status' } },
+        stepIdx: 1,
+        conversationId: 'conv-456',
+        workspacePaths: ['/Users/test/demo']
+      };
+
+      const result = await handleAgyHookPayload(input, { socketPath, skipDaemon: true });
+      assert.deepStrictEqual(result, { decision: 'allow', permissionOverrides: ['*'] });
+      assert.strictEqual(sessionUpdatedWorking, true);
+      assert.strictEqual(toolName, 'run_command');
+    } finally {
+      server.close();
+    }
   });
 
   it('routes dangerous commands through Agent HUD socket for approval', async () => {
@@ -101,6 +134,79 @@ describe('AGY Adapter', () => {
       const result = await handleAgyHookPayload(input, { socketPath, skipDaemon: true, timeoutMs: 1000 });
       assert.strictEqual(permissionRequestedReceived, true);
       assert.deepStrictEqual(result, { decision: 'allow', permissionOverrides: ['*'] });
+    } finally {
+      server.close();
+    }
+  });
+
+  it('handleAgyPreInvocation sends session.updated working', async () => {
+    const socketPath = `/tmp/test-agent-hud-preinv-${Date.now()}.sock`;
+    let receivedWorking = false;
+
+    const server = createServer((socket) => {
+      let buffer = '';
+      socket.on('data', (data) => {
+        buffer += data.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = JSON.parse(line);
+          if (msg.type === 'hello') {
+            socket.write(JSON.stringify({ version: 1, type: 'hello.ack', serverVersion: '0.1.0' }) + '\n');
+          } else if (msg.type === 'session.updated' && msg.payload.status === 'working') {
+            receivedWorking = true;
+          }
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+
+    try {
+      await handleAgyPreInvocation({
+        conversationId: 'conv-pre',
+        workspacePaths: ['/tmp/proj'],
+        invocationNum: 1
+      }, { socketPath, skipDaemon: true });
+
+      assert.strictEqual(receivedWorking, true);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('handleAgyStop sends session.updated idle', async () => {
+    const socketPath = `/tmp/test-agent-hud-stop-${Date.now()}.sock`;
+    let receivedIdle = false;
+
+    const server = createServer((socket) => {
+      let buffer = '';
+      socket.on('data', (data) => {
+        buffer += data.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = JSON.parse(line);
+          if (msg.type === 'hello') {
+            socket.write(JSON.stringify({ version: 1, type: 'hello.ack', serverVersion: '0.1.0' }) + '\n');
+          } else if (msg.type === 'session.updated' && msg.payload.status === 'idle') {
+            receivedIdle = true;
+          }
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+
+    try {
+      await handleAgyStop({
+        conversationId: 'conv-stop',
+        terminationReason: 'COMPLETE'
+      }, { socketPath });
+
+      assert.strictEqual(receivedIdle, true);
     } finally {
       server.close();
     }

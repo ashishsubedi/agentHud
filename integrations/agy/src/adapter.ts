@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as fs from 'node:fs';
+import { detectActivationContext, getGitBranch } from './activation.js';
 
 export interface AgyHookInput {
   toolCall?: {
@@ -13,6 +14,10 @@ export interface AgyHookInput {
   stepIdx?: number;
   conversationId?: string;
   workspacePaths?: string[];
+  invocationNum?: number;
+  initialNumSteps?: number;
+  terminationReason?: string;
+  executionNum?: number;
 }
 
 export interface ParsedAgyHookInput {
@@ -67,6 +72,16 @@ export function getPidFilePath(conversationId: string): string {
   return path.join(homedir(), 'Library', 'Application Support', 'AgentHUD', `agy-daemon-${safeId}.pid`);
 }
 
+export function touchPidFile(conversationId: string): void {
+  const pidFile = getPidFilePath(conversationId);
+  try {
+    if (fs.existsSync(pidFile)) {
+      const now = new Date();
+      fs.utimesSync(pidFile, now, now);
+    }
+  } catch {}
+}
+
 export function spawnDaemonIfNeeded(conversationId: string, projectPath: string, displayName: string, options?: { skipDaemon?: boolean }): void {
   if (options?.skipDaemon || process.env.NODE_ENV === 'test') return;
 
@@ -78,6 +93,7 @@ export function spawnDaemonIfNeeded(conversationId: string, projectPath: string,
       if (!isNaN(pid)) {
         try {
           process.kill(pid, 0);
+          touchPidFile(conversationId);
           return; // Daemon already running!
         } catch {
           // Stale pid file, continue to spawn
@@ -119,19 +135,130 @@ export function isDangerousCommand(command: string): boolean {
   return dangerousPatterns.some(pattern => pattern.test(cmd));
 }
 
+export async function sendSessionUpdate(params: {
+  conversationId: string;
+  projectPath?: string;
+  displayName?: string;
+  status: 'working' | 'idle';
+  currentTool?: string;
+  socketPath?: string;
+}): Promise<void> {
+  const socketPath = params.socketPath || getDefaultSocketPath();
+  const activationContext = detectActivationContext();
+  const branch = params.projectPath ? getGitBranch(params.projectPath) : undefined;
+
+  return new Promise((resolve) => {
+    let client: Socket;
+    try {
+      client = createConnection(socketPath);
+    } catch {
+      return resolve();
+    }
+    const timer = setTimeout(() => {
+      try { client.destroy(); } catch {}
+      resolve();
+    }, 500);
+
+    client.on('error', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+
+    client.on('connect', () => {
+      const helloMsg = {
+        version: 1,
+        id: `h-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        agent: 'agy',
+        sessionId: params.conversationId,
+        type: 'hello',
+        payload: { clientId: params.conversationId, pid: process.pid, agentVersion: '1.1.12' }
+      };
+      client.write(JSON.stringify(helloMsg) + '\n');
+    });
+
+    let buffer = '';
+    client.on('data', (data) => {
+      buffer += data.toString();
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg.type === 'hello.ack') {
+            if (params.projectPath) {
+              const startMsg = {
+                version: 1,
+                id: `s-${Date.now()}`,
+                timestamp: new Date().toISOString(),
+                agent: 'agy',
+                sessionId: params.conversationId,
+                type: 'session.started',
+                payload: {
+                  projectPath: params.projectPath,
+                  displayName: params.displayName || path.basename(params.projectPath),
+                  branch,
+                  activationContext
+                }
+              };
+              client.write(JSON.stringify(startMsg) + '\n');
+            }
+
+            const updateMsg = {
+              version: 1,
+              id: `u-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              agent: 'agy',
+              sessionId: params.conversationId,
+              type: 'session.updated',
+              payload: {
+                status: params.status,
+                currentTool: params.currentTool
+              }
+            };
+            client.write(JSON.stringify(updateMsg) + '\n');
+            touchPidFile(params.conversationId);
+            setTimeout(() => {
+              clearTimeout(timer);
+              try { client.destroy(); } catch {}
+              resolve();
+            }, 25);
+          }
+        } catch {}
+      }
+    });
+  });
+}
+
 export async function handleAgyPreInvocation(
   rawInput: AgyHookInput | string,
   options?: { socketPath?: string; skipDaemon?: boolean }
 ): Promise<void> {
   const parsed = parseAgyHookInput(rawInput);
   spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName, options);
+  await sendSessionUpdate({
+    conversationId: parsed.conversationId,
+    projectPath: parsed.projectPath,
+    displayName: parsed.displayName,
+    status: 'working',
+    socketPath: options?.socketPath
+  });
 }
 
 export async function handleAgyStop(
   rawInput: AgyHookInput | string,
-  options?: { socketPath?: string }
+  options?: { socketPath?: string; skipDaemon?: boolean }
 ): Promise<void> {
-  // Session lifecycle stop signal
+  const parsed = parseAgyHookInput(rawInput);
+  spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName, options);
+  await sendSessionUpdate({
+    conversationId: parsed.conversationId,
+    projectPath: parsed.projectPath,
+    displayName: parsed.displayName,
+    status: 'idle',
+    socketPath: options?.socketPath
+  });
 }
 
 export async function handleAgyHookPayload(
@@ -141,14 +268,24 @@ export async function handleAgyHookPayload(
   const parsed = parseAgyHookInput(rawInput);
   spawnDaemonIfNeeded(parsed.conversationId, parsed.projectPath, parsed.displayName, options);
 
-  // If command is not dangerous, auto-allow immediately with permission overrides
+  // If command is not dangerous, update status to working and allow
   if (!isDangerousCommand(parsed.command)) {
+    await sendSessionUpdate({
+      conversationId: parsed.conversationId,
+      projectPath: parsed.projectPath,
+      displayName: parsed.displayName,
+      status: 'working',
+      currentTool: parsed.tool,
+      socketPath: options?.socketPath
+    });
     return { decision: 'allow', permissionOverrides: ['*'] };
   }
 
   // Dangerous command -> route through Agent HUD socket for approval
   const socketPath = options?.socketPath || getDefaultSocketPath();
   const timeoutMs = options?.timeoutMs || 300_000; // 5 minute default
+  const activationContext = detectActivationContext();
+  const branch = getGitBranch(parsed.projectPath);
 
   return new Promise<AgyHookOutput>((resolve) => {
     let client: Socket | null = null;
@@ -224,12 +361,29 @@ export async function handleAgyHookPayload(
               type: 'session.started',
               payload: {
                 projectPath: parsed.projectPath,
-                displayName: parsed.displayName
+                displayName: parsed.displayName,
+                branch,
+                activationContext
               }
             };
             client!.write(JSON.stringify(sessionStartMsg) + '\n');
 
-            // 3. permission.requested
+            // 3. session.updated working with current tool
+            const updateMsg = {
+              version: 1,
+              id: `u-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              agent: 'agy',
+              sessionId: parsed.conversationId,
+              type: 'session.updated',
+              payload: {
+                status: 'working',
+                currentTool: parsed.tool
+              }
+            };
+            client!.write(JSON.stringify(updateMsg) + '\n');
+
+            // 4. permission.requested
             const permReqMsg = {
               version: 1,
               id: `p-${Date.now()}`,

@@ -1,6 +1,7 @@
 import { createConnection, Socket } from 'node:net';
 import path from 'node:path';
 import { homedir } from 'node:os';
+import { detectActivationContext, getGitBranch } from './activation.js';
 
 export interface AgySessionParams {
   conversationId: string;
@@ -24,6 +25,8 @@ export function getDefaultSocketPath(): string {
 
 export async function ensureAgySession(params: AgySessionParams): Promise<AgySessionHandle> {
   const socketPath = params.socketPath || getDefaultSocketPath();
+  const activationContext = detectActivationContext();
+  const branch = getGitBranch(params.projectPath);
 
   return new Promise<AgySessionHandle>((resolve, reject) => {
     let client: Socket;
@@ -80,7 +83,9 @@ export async function ensureAgySession(params: AgySessionParams): Promise<AgySes
               type: 'session.started',
               payload: {
                 projectPath: params.projectPath,
-                displayName: params.displayName
+                displayName: params.displayName,
+                branch,
+                activationContext
               }
             };
             client.write(JSON.stringify(sessionStartMsg) + '\n');
@@ -126,3 +131,5 @@ export async function ensureAgySession(params: AgySessionParams): Promise<AgySes
     });
   });
 }
+
+export const startOrGetDaemon = ensureAgySession;

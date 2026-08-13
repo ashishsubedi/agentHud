@@ -161,12 +161,17 @@ export function createAgentHUDAdapter(
 
         if (!hudClient.connected || !sid) return;
 
-        if (type === 'session.idle' || event?.properties?.status === 'idle') {
+        const statusValue = event?.properties?.status?.type || event?.properties?.status;
+        if (type === 'session.idle' || statusValue === 'idle') {
           hudClient.sendSessionUpdated(sid, 'idle');
         } else if (
           type === 'session.working' ||
-          event?.properties?.status === 'working' ||
-          type.startsWith('session.next.')
+          type === 'session.busy' ||
+          statusValue === 'working' ||
+          statusValue === 'busy' ||
+          type.startsWith('session.next.') ||
+          type === 'message.created' ||
+          type === 'tool.execute.before'
         ) {
           hudClient.sendSessionUpdated(sid, 'working');
         } else if (type === 'permission.asked') {

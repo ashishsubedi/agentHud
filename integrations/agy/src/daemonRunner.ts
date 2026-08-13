@@ -1,5 +1,5 @@
-import { ensureAgySession } from './daemon.ts';
-import { getPidFilePath } from './adapter.ts';
+import { ensureAgySession } from './daemon.js';
+import { getPidFilePath } from './adapter.js';
 import * as fs from 'node:fs';
 
 const args = process.argv.slice(2);
@@ -19,15 +19,31 @@ function cleanupPid() {
   try { if (fs.existsSync(pidFile)) fs.unlinkSync(pidFile); } catch {}
 }
 
-let idleTimer: NodeJS.Timeout | null = null;
+const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
+let checkInterval: NodeJS.Timeout | null = null;
 
-function resetIdleTimer(session: any) {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    cleanupPid();
-    session.close();
-    process.exit(0);
-  }, 15 * 60 * 1000); // 15 minute auto-cleanup
+function startInactivityCheck(session: any) {
+  if (checkInterval) clearInterval(checkInterval);
+  checkInterval = setInterval(() => {
+    try {
+      if (!fs.existsSync(pidFile)) {
+        cleanupPid();
+        session.close();
+        process.exit(0);
+      }
+      const stat = fs.statSync(pidFile);
+      const idleTime = Date.now() - stat.mtimeMs;
+      if (idleTime >= INACTIVITY_TIMEOUT_MS) {
+        cleanupPid();
+        session.close();
+        process.exit(0);
+      }
+    } catch {
+      cleanupPid();
+      session.close();
+      process.exit(0);
+    }
+  }, 30 * 1000);
 }
 
 async function start() {
@@ -38,8 +54,7 @@ async function start() {
       displayName
     });
 
-    session.updateStatus('working');
-    resetIdleTimer(session);
+    startInactivityCheck(session);
 
     process.on('exit', cleanupPid);
     process.on('SIGTERM', () => {

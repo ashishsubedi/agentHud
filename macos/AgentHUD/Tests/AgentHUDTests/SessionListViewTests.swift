@@ -18,5 +18,16 @@ struct SessionListViewTests {
         let view = SessionListView(sessions: [session])
         #expect(view.sessions.count == 1)
         #expect(view.sessions.first?.displayName == "my-project")
+        #expect(view.sessions.first?.agent == "opencode")
+    }
+
+    @Test func sessionListViewRendersMultipleAgentsWithDistinctBadges() {
+        let s1 = AgentSession(sessionId: "s1", agent: "opencode", displayName: "backend", projectPath: "/b", status: .working, connectionID: 1)
+        let s2 = AgentSession(sessionId: "s2", agent: "agy", displayName: "frontend", projectPath: "/f", status: .idle, connectionID: 2)
+        let view = SessionListView(sessions: [s1, s2])
+        #expect(view.sessions.count == 2)
+        #expect(view.sessions[0].agent == "opencode")
+        #expect(view.sessions[1].agent == "agy")
     }
 }
+
