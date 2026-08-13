@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
-import { handleAgyHookPayload, handleAgyPreInvocation, handleAgyStop, parseAgyHookInput, isDangerousCommand, isDaemonAlive, getPidFilePath } from '../dist/adapter.js';
+import { handleAgyHookPayload, handleAgyPreInvocation, handleAgyStop, parseAgyHookInput, isDangerousCommand, isDaemonAlive, isProcessAlive, findAgyOrParentPid, getPidFilePath } from '../dist/adapter.js';
 
 async function waitUntil(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
   const start = Date.now();
@@ -35,7 +35,7 @@ describe('AGY Adapter', () => {
     assert.strictEqual(parsed.displayName, 'my-project');
   });
 
-it('identifies dangerous commands correctly', () => {
+  it('identifies dangerous commands correctly', () => {
     assert.strictEqual(isDangerousCommand('rm -rf node_modules'), true);
     assert.strictEqual(isDangerousCommand('sudo apt-get update'), true);
     assert.strictEqual(isDangerousCommand('git reset --hard HEAD~1'), true);
@@ -46,6 +46,19 @@ it('identifies dangerous commands correctly', () => {
     assert.strictEqual(isDangerousCommand('ls -la'), false);
     assert.strictEqual(isDangerousCommand('git status'), false);
     assert.strictEqual(isDangerousCommand('swift test'), false);
+  });
+
+  it('isProcessAlive correctly checks if pid is running', () => {
+    assert.strictEqual(isProcessAlive(process.pid), true);
+    assert.strictEqual(isProcessAlive(999999999), false);
+    assert.strictEqual(isProcessAlive(0), false);
+    assert.strictEqual(isProcessAlive(-1), false);
+  });
+
+  it('findAgyOrParentPid finds parent or returns fallback', () => {
+    const detected = findAgyOrParentPid(process.ppid);
+    assert.ok(typeof detected === 'number');
+    assert.ok(detected > 0);
   });
 
   it('isDaemonAlive only trusts pids running daemonRunner', async () => {
@@ -238,6 +251,27 @@ it('identifies dangerous commands correctly', () => {
       assert.strictEqual(fs.existsSync(getPidFilePath('conv-stop')), false, 'tests must not spawn a real daemon');
     } finally {
       server.close();
+    }
+  });
+
+  it('detectActivationContext falls back to environment variables when process ancestry has no .app', async () => {
+    const { detectActivationContext } = await import('../dist/activation.js');
+    const prevTerm = process.env.TERM_PROGRAM;
+    try {
+      process.env.TERM_PROGRAM = 'ghostty';
+      const ctx1 = detectActivationContext();
+      assert.strictEqual(ctx1?.application, 'Ghostty');
+
+      process.env.TERM_PROGRAM = 'Apple_Terminal';
+      const ctx2 = detectActivationContext();
+      assert.strictEqual(ctx2?.application, 'Terminal');
+
+      process.env.TERM_PROGRAM = 'vscode';
+      const ctx3 = detectActivationContext();
+      assert.strictEqual(ctx3?.application, 'Code');
+    } finally {
+      if (prevTerm !== undefined) process.env.TERM_PROGRAM = prevTerm;
+      else delete process.env.TERM_PROGRAM;
     }
   });
 });

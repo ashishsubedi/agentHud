@@ -13,10 +13,12 @@ protocol SessionActivationService {
 
 struct NSRunningApplicationActivationService: SessionActivationService {
     private let lookup: (pid_t) -> (localizedName: String?, pid: pid_t)?
+    private let lookupByName: (String) -> (localizedName: String?, pid: pid_t)?
     private let activateApp: (pid_t) -> Void
 
     init(
         lookup: ((pid_t) -> (localizedName: String?, pid: pid_t)?)? = nil,
+        lookupByName: ((String) -> (localizedName: String?, pid: pid_t)?)? = nil,
         activateApp: ((pid_t) -> Void)? = nil
     ) {
         self.lookup = lookup ?? { pid in
@@ -24,28 +26,49 @@ struct NSRunningApplicationActivationService: SessionActivationService {
                 (localizedName: app.localizedName, pid: pid)
             }
         }
+        self.lookupByName = lookupByName ?? { name in
+            NSWorkspace.shared.runningApplications.first(where: { app in
+                guard let localized = app.localizedName else { return false }
+                return localized.caseInsensitiveCompare(name) == .orderedSame ||
+                    (app.bundleIdentifier?.localizedCaseInsensitiveContains(name) ?? false)
+            }).map { app in
+                (localizedName: app.localizedName, pid: app.processIdentifier)
+            }
+        }
         self.activateApp = activateApp ?? { pid in
             guard let app = NSRunningApplication(processIdentifier: pid) else { return }
-            if #available(macOS 14.0, *) {
-                app.activate()
-            } else {
-                app.activate(options: [.activateIgnoringOtherApps])
-            }
+            app.activate(options: [.activateAllWindows])
         }
     }
 
     func activate(session: AgentSession) throws {
-        guard let pid = session.activationContext?.pid else {
+        guard let context = session.activationContext,
+              context.pid != nil || context.application != nil else {
             throw SessionActivationError.noContext
         }
-        guard let app = lookup(pid) else {
-            throw SessionActivationError.processNotFound
+
+        // 1. Try direct PID lookup if PID is available
+        if let pid = context.pid {
+            if let app = lookup(pid) {
+                if let expected = context.application,
+                   let actual = app.localizedName,
+                   actual.caseInsensitiveCompare(expected) != .orderedSame {
+                    throw SessionActivationError.pidMismatch
+                }
+                activateApp(pid)
+                return
+            }
         }
-        if let expected = session.activationContext?.application,
-           let actual = app.localizedName,
-           actual.caseInsensitiveCompare(expected) != .orderedSame {
-            throw SessionActivationError.pidMismatch
+
+        // 2. Fall back to application name lookup
+        if let appName = context.application {
+            if let app = lookupByName(appName) {
+                activateApp(app.pid)
+                return
+            }
         }
-        activateApp(pid)
+
+        throw SessionActivationError.processNotFound
     }
 }
+

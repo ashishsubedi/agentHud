@@ -23,9 +23,17 @@ struct SessionActivationServiceTests {
     }
 
     @Test func stalePidThrowsProcessNotFound() {
-        let service = NSRunningApplicationActivationService()
+        let service = NSRunningApplicationActivationService(
+            lookup: { _ in nil },
+            lookupByName: { _ in nil }
+        )
+        let s = AgentSession(
+            sessionId: "s1", agent: "opencode", displayName: "proj", projectPath: "/p",
+            status: .working, connectionID: 1,
+            activationContext: SessionActivationContext(application: "NonExistentApp", pid: Int32.max - 1)
+        )
         #expect(throws: SessionActivationError.processNotFound) {
-            try service.activate(session: session(pid: Int32.max - 1))
+            try service.activate(session: s)
         }
     }
 
@@ -72,5 +80,41 @@ struct SessionActivationServiceTests {
         )
         try service.activate(session: s)
         #expect(activated == [4242])
+    }
+
+    @Test func cliPidFallsBackToNamedAppActivation() throws {
+        var activated: [pid_t] = []
+        let service = NSRunningApplicationActivationService(
+            lookup: { _ in nil }, // CLI process PID is not an NSRunningApplication
+            lookupByName: { name in
+                name.lowercased() == "ghostty" ? (localizedName: "Ghostty", pid: 36528) : nil
+            },
+            activateApp: { activated.append($0) }
+        )
+        let s = AgentSession(
+            sessionId: "s1", agent: "opencode", displayName: "proj",
+            projectPath: "/p", status: .working, connectionID: 1,
+            activationContext: SessionActivationContext(application: "Ghostty", pid: 54498)
+        )
+        try service.activate(session: s)
+        #expect(activated == [36528])
+    }
+
+    @Test func nilPidWithApplicationNameActivatesNamedApp() throws {
+        var activated: [pid_t] = []
+        let service = NSRunningApplicationActivationService(
+            lookup: { _ in nil },
+            lookupByName: { name in
+                name.lowercased() == "ghostty" ? (localizedName: "Ghostty", pid: 36528) : nil
+            },
+            activateApp: { activated.append($0) }
+        )
+        let s = AgentSession(
+            sessionId: "s1", agent: "opencode", displayName: "proj",
+            projectPath: "/p", status: .working, connectionID: 1,
+            activationContext: SessionActivationContext(application: "Ghostty", pid: nil)
+        )
+        try service.activate(session: s)
+        #expect(activated == [36528])
     }
 }

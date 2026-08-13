@@ -29,5 +29,20 @@ struct SessionListViewTests {
         #expect(view.sessions[0].agent == "opencode")
         #expect(view.sessions[1].agent == "agy")
     }
+
+    @Test func sessionListViewInstantiatesWithOnActivateCallback() {
+        var activatedSessionId: String?
+        let session = AgentSession(
+            sessionId: "s1", agent: "opencode", displayName: "p",
+            projectPath: "/p", status: .idle, connectionID: 1
+        )
+        let view = SessionListView(sessions: [session]) { s in
+            activatedSessionId = s.sessionId
+        }
+        #expect(view.onActivate != nil)
+        view.onActivate?(session)
+        #expect(activatedSessionId == "s1")
+    }
 }
+
 
