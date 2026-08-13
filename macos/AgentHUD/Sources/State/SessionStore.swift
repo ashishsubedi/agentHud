@@ -73,12 +73,12 @@ final class SessionStore {
             pendingCleanupTasks.removeValue(forKey: sessionId)
             let status = SessionStatus(rawValue: payload.status) ?? .idle
             session.status = status
-            session.currentTool = payload.currentTool
-            if let tool = payload.currentTool, !tool.isEmpty {
-                session.lastTool = tool
-            }
-            if let detail = payload.detail, !detail.isEmpty {
-                session.activityDetail = detail
+            if status == .idle {
+                session.currentTool = nil
+                session.activityDetail = nil
+            } else {
+                session.currentTool = payload.currentTool
+                session.activityDetail = payload.detail
             }
             session.connectionIDs.insert(connectionID)
             session.lastUpdated = message.timestamp

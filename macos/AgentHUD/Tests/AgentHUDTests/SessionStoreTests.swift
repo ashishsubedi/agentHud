@@ -175,7 +175,7 @@ struct SessionStoreTests {
         #expect(session?.activityDetail == "swift build")
     }
 
-    @Test func sessionUpdatedPreservesLastToolWhenTransitioningToIdleOrThinking() {
+    @Test func sessionUpdatedClearsToolAndDetailWhenIdle() {
         let store = SessionStore()
         let startMsg = IPCMessage(
             version: 1, id: "msg-1", timestamp: Date(), agent: "opencode",
@@ -194,24 +194,11 @@ struct SessionStoreTests {
         var session = store.sessions["ses_1"]
         #expect(session?.status == .working)
         #expect(session?.currentTool == "read_file")
-        #expect(session?.lastTool == "read_file")
-
-        // 2. Tool finishes -> model thinking (status: working, currentTool: nil)
-        let thinkingMsg = IPCMessage(
-            version: 1, id: "msg-3", timestamp: Date(), agent: "opencode",
-            sessionId: "ses_1", type: .sessionUpdated,
-            payload: .sessionUpdated(SessionUpdatedPayload(status: "working", currentTool: nil))
-        )
-        store.handleMessage(thinkingMsg, connectionID: 1)
-        session = store.sessions["ses_1"]
-        #expect(session?.status == .working)
-        #expect(session?.currentTool == nil)
-        #expect(session?.lastTool == "read_file")
         #expect(session?.activityDetail == "Sources/App.swift")
 
-        // 3. Agent goes idle
+        // 2. Agent goes idle -> clears active tool and detail
         let idleMsg = IPCMessage(
-            version: 1, id: "msg-4", timestamp: Date(), agent: "opencode",
+            version: 1, id: "msg-3", timestamp: Date(), agent: "opencode",
             sessionId: "ses_1", type: .sessionUpdated,
             payload: .sessionUpdated(SessionUpdatedPayload(status: "idle", currentTool: nil))
         )
@@ -219,7 +206,7 @@ struct SessionStoreTests {
         session = store.sessions["ses_1"]
         #expect(session?.status == .idle)
         #expect(session?.currentTool == nil)
-        #expect(session?.lastTool == "read_file")
+        #expect(session?.activityDetail == nil)
     }
 
     @Test func sessionEndedRemovesSessionAndCancelsPendingPermissions() {

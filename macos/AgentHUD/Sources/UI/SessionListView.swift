@@ -68,8 +68,8 @@ struct SessionListView: View {
                 }
             }
 
-            // Optional activity detail sub-line
-            if showDetails {
+            // Optional activity detail sub-line (shown only when agent is working)
+            if showDetails && session.status == .working {
                 if let detail = session.activityDetail, !detail.isEmpty {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.turn.down.right")
@@ -83,7 +83,7 @@ struct SessionListView: View {
                     }
                     .padding(.leading, 15)
                     .transition(.opacity.combined(with: .move(edge: .top)))
-                } else if session.status == .working && (session.currentTool == nil || session.currentTool!.isEmpty) {
+                } else if session.currentTool == nil || session.currentTool!.isEmpty {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.turn.down.right")
                             .font(.system(size: 8, weight: .semibold))
@@ -124,32 +124,21 @@ struct SessionListView: View {
     }
 
     private func actionBadge(for session: AgentSession) -> ActionBadge? {
-        if session.status == .working {
-            if let tool = session.currentTool, !tool.isEmpty {
-                return ActionBadge(
-                    text: tool,
-                    icon: toolIconName(for: tool),
-                    fgColor: .primary,
-                    bgColor: Color.primary.opacity(0.08)
-                )
-            } else {
-                return ActionBadge(
-                    text: "thinking",
-                    icon: "sparkles",
-                    fgColor: Color.purple,
-                    bgColor: Color.purple.opacity(0.12)
-                )
-            }
+        guard session.status == .working else { return nil }
+        if let tool = session.currentTool, !tool.isEmpty {
+            return ActionBadge(
+                text: tool,
+                icon: toolIconName(for: tool),
+                fgColor: .primary,
+                bgColor: Color.primary.opacity(0.08)
+            )
         } else {
-            if let last = session.lastTool ?? session.currentTool, !last.isEmpty {
-                return ActionBadge(
-                    text: last,
-                    icon: "checkmark",
-                    fgColor: .secondary.opacity(0.85),
-                    bgColor: Color.primary.opacity(0.04)
-                )
-            }
-            return nil
+            return ActionBadge(
+                text: "thinking",
+                icon: "sparkles",
+                fgColor: Color.purple,
+                bgColor: Color.purple.opacity(0.12)
+            )
         }
     }
 
