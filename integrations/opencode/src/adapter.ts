@@ -99,10 +99,16 @@ export function createAgentHUDAdapter(
         const res = await input.client.session.list({ directory: projectPath, roots: true });
         const list = Array.isArray(res) ? res : Array.isArray((res as any)?.data) ? (res as any).data : [];
         const rootSessions = list.filter((s: any) => !s?.parent_id && !s?.parentID && !s?.info?.parentID);
-        for (const s of rootSessions) {
-          const sid = s?.id || s?.info?.id;
-          if (sid && typeof sid === 'string') {
-            registerSession(sid);
+        if (rootSessions.length > 0) {
+          const sorted = [...rootSessions].sort((a: any, b: any) => {
+            const timeA = a?.time?.updated || a?.updated_at || a?.time?.created || a?.created_at || 0;
+            const timeB = b?.time?.updated || b?.updated_at || b?.time?.created || b?.created_at || 0;
+            return Number(timeB) - Number(timeA);
+          });
+          const active = sorted[0];
+          const activeId = active?.id || active?.info?.id;
+          if (activeId && typeof activeId === 'string') {
+            registerSession(activeId);
           }
         }
       }
