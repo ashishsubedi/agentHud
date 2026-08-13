@@ -59,6 +59,7 @@ final class AgentHUDCoordinator {
                     }
 
                     if case .permissionRequested(let payload) = message.payload, isNewPermission {
+                        alertManager.playPermissionRequired()
                         if let request = store.permissions[payload.permissionId] {
                             let session = store.sessions[request.sessionId] ?? AgentSession(
                                 sessionId: request.sessionId,
@@ -75,6 +76,7 @@ final class AgentHUDCoordinator {
                     }
 
                     if case .questionRequested(let payload) = message.payload, isNewQuestion {
+                        alertManager.playPermissionRequired()
                         if let request = store.questions[payload.questionId] {
                             let session = store.sessions[request.sessionId] ?? AgentSession(
                                 sessionId: request.sessionId,
