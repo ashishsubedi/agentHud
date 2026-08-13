@@ -46,6 +46,11 @@ final class SessionStore {
                 existing.lastUpdated = message.timestamp
                 sessions[sessionId] = existing
             } else {
+                for (oldId, oldSession) in sessions where oldId != sessionId {
+                    if oldSession.connectionIDs == [connectionID] {
+                        endSession(oldId)
+                    }
+                }
                 sessionOrder.append(sessionId)
                 let session = AgentSession(
                     sessionId: sessionId,

@@ -82,16 +82,12 @@ export function createAgentHUDAdapter(
   socketPath?: string,
   options?: AdapterOptions
 ) {
-  const registeredSessions = new Set<string>();
+  let currentSessionId: string | null = options?.initialSessionId || null;
   const subagentSessions = new Set<string>();
   const activationContext = detectActivationContext();
 
   const projectPath = options?.projectPath || input.directory || process.cwd();
   const displayName = options?.displayName || input.project?.name || path.basename(projectPath) || 'opencode';
-
-  if (options?.initialSessionId) {
-    registeredSessions.add(options.initialSessionId);
-  }
 
   async function syncExistingSessions() {
     try {
@@ -120,8 +116,8 @@ export function createAgentHUDAdapter(
   const hudClient = new AgentHUDClient({
     socketPath,
     onConnect: () => {
-      for (const sid of registeredSessions) {
-        hudClient.sendSessionStarted(sid, projectPath, displayName, getGitBranch(projectPath), activationContext);
+      if (currentSessionId) {
+        hudClient.sendSessionStarted(currentSessionId, projectPath, displayName, getGitBranch(projectPath), activationContext);
       }
       syncExistingSessions();
     },
@@ -155,8 +151,14 @@ export function createAgentHUDAdapter(
     if (!sessionId || sessionId.startsWith('per_') || sessionId.startsWith('msg_') || sessionId.startsWith('part_') || sessionId.startsWith('call_')) return;
     if (subagentSessions.has(sessionId)) return;
 
-    const isNew = !registeredSessions.has(sessionId);
-    registeredSessions.add(sessionId);
+    if (currentSessionId && currentSessionId !== sessionId) {
+      if (hudClient.connected) {
+        hudClient.sendSessionEnded(currentSessionId);
+      }
+    }
+
+    const isNew = currentSessionId !== sessionId;
+    currentSessionId = sessionId;
 
     if (isNew && hudClient.connected) {
       hudClient.sendSessionStarted(sessionId, projectPath, displayName, getGitBranch(projectPath), activationContext);
@@ -165,7 +167,9 @@ export function createAgentHUDAdapter(
 
   function unregisterSession(sessionId: string) {
     if (!sessionId) return;
-    registeredSessions.delete(sessionId);
+    if (currentSessionId === sessionId) {
+      currentSessionId = null;
+    }
     if (hudClient.connected) {
       hudClient.sendSessionEnded(sessionId);
     }

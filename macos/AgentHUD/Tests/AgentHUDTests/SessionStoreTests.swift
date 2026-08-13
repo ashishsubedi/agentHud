@@ -540,27 +540,50 @@ struct SessionStoreTests {
         #expect(store.statusIconName == "shield")
     }
 
-    @Test func sessionStartedFromSameConnectionCanHostMultipleSessions() {
+    @Test func sessionStartedFromSameConnectionRetiresPreviousSolelyOwnedSession() {
         let store = SessionStore()
         store.handleMessage(
-            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses_1",
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses_old",
                        type: .sessionStarted,
-                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "session 1"))),
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "old"))),
             connectionID: 1
         )
         #expect(store.sessions.count == 1)
-        #expect(store.sessionOrder == ["ses_1"])
+        #expect(store.sessionOrder == ["ses_old"])
 
-        // Same connection starts another session (e.g. multiple panes / tabs)
+        // Same connection starts a new session (e.g. /new or /clear in that terminal)
         store.handleMessage(
-            IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "ses_2",
+            IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "ses_new",
                        type: .sessionStarted,
-                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "session 2"))),
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "new"))),
             connectionID: 1
         )
+        #expect(store.sessions.count == 1)
+        #expect(store.sessions["ses_old"] == nil)
+        #expect(store.sessions["ses_new"] != nil)
+        #expect(store.sessionOrder == ["ses_new"])
+    }
+
+    @Test func sessionStartedFromDifferentConnectionsCoexistConcurrently() {
+        let store = SessionStore()
+        // Terminal Tab 1 (connection 1)
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses_tab1",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path1", displayName: "tab 1"))),
+            connectionID: 1
+        )
+        // Terminal Tab 2 (connection 2)
+        store.handleMessage(
+            IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "ses_tab2",
+                       type: .sessionStarted,
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path2", displayName: "tab 2"))),
+            connectionID: 2
+        )
         #expect(store.sessions.count == 2)
-        #expect(store.sessions["ses_1"] != nil)
-        #expect(store.sessions["ses_2"] != nil)
-        #expect(store.sessionOrder == ["ses_1", "ses_2"])
+        #expect(store.sessions["ses_tab1"] != nil)
+        #expect(store.sessions["ses_tab2"] != nil)
+        #expect(store.sessionOrder == ["ses_tab1", "ses_tab2"])
     }
 }
+

@@ -939,7 +939,7 @@ describe('OpenCode Adapter', () => {
     });
   });
 
-  it('maintains multiple concurrent sessions across different panes/tabs without terminating sibling sessions', (t, done) => {
+  it('ends previous session and replaces it with new session when new session starts (/new or /clear)', (t, done) => {
     const events: { type: string; sessionId: string }[] = [];
 
     server = net.createServer((socket) => {
@@ -972,27 +972,17 @@ describe('OpenCode Adapter', () => {
 
     server.listen(socketPath, () => {
       const adapter = createAgentHUDAdapter(mockInput, socketPath, {
-        initialSessionId: 'ses_pane1',
+        initialSessionId: 'ses_first',
         projectPath: '/tmp/proj'
       });
 
       setTimeout(async () => {
-        // User runs opencode in second pane -> session.created for ses_pane2
+        // User runs /new or /clear -> session.created for ses_second
         await adapter.hooks.event({
           event: {
             type: 'session.created',
             properties: {
-              info: { id: 'ses_pane2', directory: '/tmp/proj', title: 'Pane 2' }
-            }
-          }
-        });
-
-        // User closes ses_pane1 -> session.deleted for ses_pane1
-        await adapter.hooks.event({
-          event: {
-            type: 'session.deleted',
-            properties: {
-              info: { id: 'ses_pane1' }
+              info: { id: 'ses_second', directory: '/tmp/proj', title: 'New session 2' }
             }
           }
         });
@@ -1000,14 +990,152 @@ describe('OpenCode Adapter', () => {
         setTimeout(() => {
           try {
             assert.deepStrictEqual(events, [
-              { type: 'session.started', sessionId: 'ses_pane1' },
-              { type: 'session.started', sessionId: 'ses_pane2' },
-              { type: 'session.ended', sessionId: 'ses_pane1' }
+              { type: 'session.started', sessionId: 'ses_first' },
+              { type: 'session.ended', sessionId: 'ses_first' },
+              { type: 'session.started', sessionId: 'ses_second' }
             ]);
             adapter.shutdown();
             done();
           } catch (err) {
             adapter.shutdown();
+            done(err);
+          }
+        }, 50);
+      }, 50);
+    });
+  });
+
+  it('replaces startup synced session when user starts chatting in a new session (no duplicate sessions)', (t, done) => {
+    const events: { type: string; sessionId: string }[] = [];
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started' || msg?.type === 'session.ended') {
+            events.push({ type: msg.type, sessionId: msg.sessionId ?? '' });
+          }
+        }
+      });
+    });
+
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true,
+        session: {
+          list: async () => [
+            { id: 'ses_history_old', time: { updated: 100 } }
+          ]
+        }
+      }
+    };
+
+    server.listen(socketPath, () => {
+      const adapter = createAgentHUDAdapter(mockInput, socketPath, {
+        projectPath: '/tmp/proj'
+      });
+
+      setTimeout(async () => {
+        // User starts chatting in a fresh session -> chat.message for ses_chat_new
+        await adapter.hooks['chat.message']({ sessionID: 'ses_chat_new' });
+
+        setTimeout(() => {
+          try {
+            assert.deepStrictEqual(events, [
+              { type: 'session.started', sessionId: 'ses_history_old' },
+              { type: 'session.ended', sessionId: 'ses_history_old' },
+              { type: 'session.started', sessionId: 'ses_chat_new' }
+            ]);
+            adapter.shutdown();
+            done();
+          } catch (err) {
+            adapter.shutdown();
+            done(err);
+          }
+        }, 50);
+      }, 50);
+    });
+  });
+
+  it('multiple independent adapter instances (simulating separate terminal tabs) maintain independent sessions', (t, done) => {
+    const events: { type: string; sessionId: string }[] = [];
+
+    server = net.createServer((socket) => {
+      let buf = '';
+      socket.on('data', (data) => {
+        buf += data.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = parseMessage(line);
+          if (msg?.type === 'hello') {
+            socket.write(JSON.stringify({
+              version: 1, id: 'ack-1', type: 'hello.ack',
+              timestamp: new Date().toISOString(), agent: 'agenthud',
+              payload: { serverVersion: '0.1.0' }
+            }) + '\n');
+          } else if (msg?.type === 'session.started' || msg?.type === 'session.ended') {
+            events.push({ type: msg.type, sessionId: msg.sessionId ?? '' });
+          }
+        }
+      });
+    });
+
+    const mockInput = {
+      client: {
+        postSessionIdPermissionsPermissionId: async () => true
+      }
+    };
+
+    server.listen(socketPath, () => {
+      // Tab 1
+      const adapter1 = createAgentHUDAdapter(mockInput, socketPath, {
+        initialSessionId: 'ses_tab1',
+        projectPath: '/tmp/proj1'
+      });
+
+      // Tab 2
+      const adapter2 = createAgentHUDAdapter(mockInput, socketPath, {
+        initialSessionId: 'ses_tab2',
+        projectPath: '/tmp/proj2'
+      });
+
+      setTimeout(async () => {
+        // Tab 1 runs /new
+        await adapter1.hooks.event({
+          event: {
+            type: 'session.created',
+            properties: { info: { id: 'ses_tab1_new', directory: '/tmp/proj1' } }
+          }
+        });
+
+        setTimeout(() => {
+          try {
+            // Both tabs started; tab 1 replaced its session; tab 2 was never ended
+            assert.deepStrictEqual(events, [
+              { type: 'session.started', sessionId: 'ses_tab1' },
+              { type: 'session.started', sessionId: 'ses_tab2' },
+              { type: 'session.ended', sessionId: 'ses_tab1' },
+              { type: 'session.started', sessionId: 'ses_tab1_new' }
+            ]);
+            adapter1.shutdown();
+            adapter2.shutdown();
+            done();
+          } catch (err) {
+            adapter1.shutdown();
+            adapter2.shutdown();
             done(err);
           }
         }, 50);
