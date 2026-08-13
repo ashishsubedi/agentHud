@@ -5,7 +5,7 @@
   "main": "dist/index.js",
   "type": "module",
   "scripts": {
-    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "test": "npm run build && NODE_ENV=test node --experimental-strip-types --test test/*.test.ts",
     "build": "tsc"
   },
   "devDependencies": {

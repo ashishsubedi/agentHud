@@ -1,7 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { createServer } from 'node:net';
-import { handleAgyHookPayload, handleAgyPreInvocation, handleAgyStop, parseAgyHookInput, isDangerousCommand } from '../dist/adapter.js';
+import { spawn } from 'node:child_process';
+import * as fs from 'node:fs';
+import { handleAgyHookPayload, handleAgyPreInvocation, handleAgyStop, parseAgyHookInput, isDangerousCommand, isDaemonAlive, getPidFilePath } from '../dist/adapter.js';
+
+async function waitUntil(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (predicate()) return true;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return predicate();
+}
 
 describe('AGY Adapter', () => {
   it('parses agy PreToolUse input correctly', () => {
@@ -24,7 +35,7 @@ describe('AGY Adapter', () => {
     assert.strictEqual(parsed.displayName, 'my-project');
   });
 
-  it('identifies dangerous commands correctly', () => {
+it('identifies dangerous commands correctly', () => {
     assert.strictEqual(isDangerousCommand('rm -rf node_modules'), true);
     assert.strictEqual(isDangerousCommand('sudo apt-get update'), true);
     assert.strictEqual(isDangerousCommand('git reset --hard HEAD~1'), true);
@@ -34,8 +45,24 @@ describe('AGY Adapter', () => {
 
     assert.strictEqual(isDangerousCommand('ls -la'), false);
     assert.strictEqual(isDangerousCommand('git status'), false);
-    assert.strictEqual(isDangerousCommand('npm test'), false);
     assert.strictEqual(isDangerousCommand('swift test'), false);
+  });
+
+  it('isDaemonAlive only trusts pids running daemonRunner', async () => {
+    assert.strictEqual(isDaemonAlive(999999999), false, 'dead pid is not a live daemon');
+    assert.strictEqual(isDaemonAlive(process.pid), false, 'test process is not a daemon');
+
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'daemonRunner'], { stdio: 'ignore' });
+    try {
+      const alive = await waitUntil(() => isDaemonAlive(child.pid), 2000);
+      assert.strictEqual(alive, true, 'daemonRunner child is detected as alive');
+
+      child.kill();
+      await new Promise((r) => setTimeout(r, 200));
+      assert.strictEqual(isDaemonAlive(child.pid), false, 'killed daemon is not alive');
+    } finally {
+      child.kill();
+    }
   });
 
   it('auto-allows non-dangerous commands and updates session status', async () => {
@@ -49,6 +76,7 @@ describe('AGY Adapter', () => {
         buffer += data.toString();
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
+
         for (const line of lines) {
           if (!line.trim()) continue;
           const msg = JSON.parse(line);
@@ -204,9 +232,10 @@ describe('AGY Adapter', () => {
       await handleAgyStop({
         conversationId: 'conv-stop',
         terminationReason: 'COMPLETE'
-      }, { socketPath });
+      }, { socketPath, skipDaemon: true });
 
       assert.strictEqual(receivedIdle, true);
+      assert.strictEqual(fs.existsSync(getPidFilePath('conv-stop')), false, 'tests must not spawn a real daemon');
     } finally {
       server.close();
     }

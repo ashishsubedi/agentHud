@@ -20,16 +20,31 @@ function cleanupPid() {
 }
 
 const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
+const CHECK_INTERVAL_MS = Number(process.env.AGY_DAEMON_CHECK_MS || 30_000);
 let checkInterval: NodeJS.Timeout | null = null;
+
+/// This daemon lost the pid file to another daemon (duplicate spawn race)
+/// or a takeover in progress. Drop the socket WITHOUT session.ended — the
+/// winner owns the session; an ended here would delete it from the HUD.
+function loseOwnership(session: any) {
+  cleanupPid();
+  try { session.client.destroy(); } catch {}
+  process.exit(0);
+}
 
 function startInactivityCheck(session: any) {
   if (checkInterval) clearInterval(checkInterval);
   checkInterval = setInterval(() => {
+    const myPid = String(process.pid);
     try {
       if (!fs.existsSync(pidFile)) {
-        cleanupPid();
-        session.close();
-        process.exit(0);
+        loseOwnership(session);
+        return;
+      }
+      const content = fs.readFileSync(pidFile, 'utf8').trim();
+      if (content !== myPid) {
+        loseOwnership(session);
+        return;
       }
       const stat = fs.statSync(pidFile);
       const idleTime = Date.now() - stat.mtimeMs;
@@ -39,11 +54,9 @@ function startInactivityCheck(session: any) {
         process.exit(0);
       }
     } catch {
-      cleanupPid();
-      session.close();
-      process.exit(0);
+      loseOwnership(session);
     }
-  }, 30 * 1000);
+  }, CHECK_INTERVAL_MS);
 }
 
 async function start() {
@@ -54,6 +67,7 @@ async function start() {
       displayName
     });
 
+    session.updateStatus('working');
     startInactivityCheck(session);
 
     process.on('exit', cleanupPid);

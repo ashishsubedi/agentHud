@@ -1,7 +1,7 @@
 import { createConnection, Socket } from 'node:net';
 import path from 'node:path';
 import { homedir } from 'node:os';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as fs from 'node:fs';
 import { detectActivationContext, getGitBranch } from './activation.js';
@@ -63,13 +63,31 @@ export function parseAgyHookInput(rawJson: string | object): ParsedAgyHookInput 
 }
 
 export function getDefaultSocketPath(): string {
+  if (process.env.AGENT_HUD_SOCKET_PATH) return process.env.AGENT_HUD_SOCKET_PATH;
   const home = homedir();
   return path.join(home, 'Library', 'Application Support', 'AgentHUD', 'agent-hud.sock');
 }
 
 export function getPidFilePath(conversationId: string): string {
   const safeId = conversationId.replace(/[^a-zA-Z0-9_-]/g, '_');
-  return path.join(homedir(), 'Library', 'Application Support', 'AgentHUD', `agy-daemon-${safeId}.pid`);
+  const dir = process.env.AGY_PID_DIR || path.join(homedir(), 'Library', 'Application Support', 'AgentHUD');
+  return path.join(dir, `agy-daemon-${safeId}.pid`);
+}
+
+/// True only when `pid` is running our daemonRunner. A live but unrelated
+/// process (reused pid in a stale pid file) is NOT a daemon, so we respawn.
+export function isDaemonAlive(pid: number): boolean {
+  try {
+    const result = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 2000
+    });
+    if (!result || result.status !== 0 || !result.stdout) return false;
+    const stdoutStr = typeof result.stdout === 'string' ? result.stdout : result.stdout.toString('utf8');
+    return stdoutStr.includes('daemonRunner');
+  } catch {
+    return false;
+  }
 }
 
 export function touchPidFile(conversationId: string): void {
@@ -90,15 +108,11 @@ export function spawnDaemonIfNeeded(conversationId: string, projectPath: string,
     if (fs.existsSync(pidFile)) {
       const pidStr = fs.readFileSync(pidFile, 'utf8').trim();
       const pid = parseInt(pidStr, 10);
-      if (!isNaN(pid)) {
-        try {
-          process.kill(pid, 0);
-          touchPidFile(conversationId);
-          return; // Daemon already running!
-        } catch {
-          // Stale pid file, continue to spawn
-        }
+      if (!isNaN(pid) && isDaemonAlive(pid)) {
+        touchPidFile(conversationId);
+        return; // Daemon already running!
       }
+      // Stale or foreign pid: fall through to spawn.
     }
   } catch {}
 

@@ -19,6 +19,7 @@ export interface AgySessionHandle {
 }
 
 export function getDefaultSocketPath(): string {
+  if (process.env.AGENT_HUD_SOCKET_PATH) return process.env.AGENT_HUD_SOCKET_PATH;
   const home = homedir();
   return path.join(home, 'Library', 'Application Support', 'AgentHUD', 'agent-hud.sock');
 }
