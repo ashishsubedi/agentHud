@@ -218,6 +218,7 @@ if [ "${INSTALL_AGY}" = true ]; then
   cp -r "${REPO_DIR}/integrations/agy/dist" "${AGY_PLUGIN_DIR}/"
   cp "${REPO_DIR}/integrations/agy/hooks.json" "${AGY_PLUGIN_DIR}/"
   cp "${REPO_DIR}/integrations/agy/plugin.json" "${AGY_PLUGIN_DIR}/"
+  cp "${REPO_DIR}/integrations/agy/mcp_config.json" "${AGY_PLUGIN_DIR}/"
   cp "${REPO_DIR}/integrations/agy/package.json" "${AGY_PLUGIN_DIR}/"
 
   GEMINI_MANIFEST="${HOME}/.gemini/config/import_manifest.json"
@@ -233,7 +234,7 @@ if [ "${INSTALL_AGY}" = true ]; then
             name: "agent-hud",
             source: "antigravity",
             importedAt: new Date().toISOString(),
-            components: ["hooks"]
+            components: ["hooks", "mcp_servers"]
           });
           fs.writeFileSync(path, JSON.stringify(manifest, null, 2));
         }
