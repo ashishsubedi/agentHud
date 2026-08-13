@@ -540,27 +540,27 @@ struct SessionStoreTests {
         #expect(store.statusIconName == "shield")
     }
 
-    @Test func sessionStartedFromSameConnectionRetiresPreviousSolelyOwnedSession() {
+    @Test func sessionStartedFromSameConnectionCanHostMultipleSessions() {
         let store = SessionStore()
         store.handleMessage(
-            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses_old",
+            IPCMessage(version: 1, id: "m1", timestamp: Date(), agent: "opencode", sessionId: "ses_1",
                        type: .sessionStarted,
-                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "old"))),
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "session 1"))),
             connectionID: 1
         )
         #expect(store.sessions.count == 1)
-        #expect(store.sessionOrder == ["ses_old"])
+        #expect(store.sessionOrder == ["ses_1"])
 
-        // Same connection starts a new session (e.g. /new or /clear)
+        // Same connection starts another session (e.g. multiple panes / tabs)
         store.handleMessage(
-            IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "ses_new",
+            IPCMessage(version: 1, id: "m2", timestamp: Date(), agent: "opencode", sessionId: "ses_2",
                        type: .sessionStarted,
-                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "new"))),
+                       payload: .sessionStarted(SessionStartedPayload(projectPath: "/path", displayName: "session 2"))),
             connectionID: 1
         )
-        #expect(store.sessions.count == 1)
-        #expect(store.sessions["ses_old"] == nil)
-        #expect(store.sessions["ses_new"] != nil)
-        #expect(store.sessionOrder == ["ses_new"])
+        #expect(store.sessions.count == 2)
+        #expect(store.sessions["ses_1"] != nil)
+        #expect(store.sessions["ses_2"] != nil)
+        #expect(store.sessionOrder == ["ses_1", "ses_2"])
     }
 }

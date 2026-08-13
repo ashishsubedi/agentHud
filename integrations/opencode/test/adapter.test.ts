@@ -613,6 +613,7 @@ describe('OpenCode Adapter', () => {
             assert.strictEqual(receivedQuestionRequested, true);
             assert.strictEqual(params.requestID, 'que_789');
             assert.deepStrictEqual(params.answers, [['SwiftUI']]);
+            assert.strictEqual(params.directory, '/tmp/qproj', 'reply must route to the owning directory instance');
             adapter.shutdown();
             done();
           },
@@ -624,7 +625,7 @@ describe('OpenCode Adapter', () => {
     };
 
     server.listen(socketPath, () => {
-      adapter = createAgentHUDAdapter(mockInput, socketPath);
+      adapter = createAgentHUDAdapter(mockInput, socketPath, { projectPath: '/tmp/qproj' });
       setTimeout(() => {
         assert.ok(adapter.hooks.event);
         adapter.hooks.event({
@@ -675,6 +676,7 @@ describe('OpenCode Adapter', () => {
           },
           reject: async (params: any) => {
             assert.strictEqual(params.requestID, 'que_999');
+            assert.strictEqual(params.directory, '/tmp/qproj', 'reject must route to the owning directory instance');
             adapter.shutdown();
             done();
           }
@@ -683,7 +685,7 @@ describe('OpenCode Adapter', () => {
     };
 
     server.listen(socketPath, () => {
-      adapter = createAgentHUDAdapter(mockInput, socketPath);
+      adapter = createAgentHUDAdapter(mockInput, socketPath, { projectPath: '/tmp/qproj' });
       setTimeout(() => {
         adapter.hooks.event({
           event: {
@@ -937,7 +939,7 @@ describe('OpenCode Adapter', () => {
     });
   });
 
-  it('ends previous session and replaces it with new session when new session starts (/new or /clear)', (t, done) => {
+  it('maintains multiple concurrent sessions across different panes/tabs without terminating sibling sessions', (t, done) => {
     const events: { type: string; sessionId: string }[] = [];
 
     server = net.createServer((socket) => {
@@ -970,17 +972,27 @@ describe('OpenCode Adapter', () => {
 
     server.listen(socketPath, () => {
       const adapter = createAgentHUDAdapter(mockInput, socketPath, {
-        initialSessionId: 'ses_first',
+        initialSessionId: 'ses_pane1',
         projectPath: '/tmp/proj'
       });
 
       setTimeout(async () => {
-        // User runs /new or /clear -> session.created for ses_second
+        // User runs opencode in second pane -> session.created for ses_pane2
         await adapter.hooks.event({
           event: {
             type: 'session.created',
             properties: {
-              info: { id: 'ses_second', directory: '/tmp/proj', title: 'New session 2' }
+              info: { id: 'ses_pane2', directory: '/tmp/proj', title: 'Pane 2' }
+            }
+          }
+        });
+
+        // User closes ses_pane1 -> session.deleted for ses_pane1
+        await adapter.hooks.event({
+          event: {
+            type: 'session.deleted',
+            properties: {
+              info: { id: 'ses_pane1' }
             }
           }
         });
@@ -988,9 +1000,9 @@ describe('OpenCode Adapter', () => {
         setTimeout(() => {
           try {
             assert.deepStrictEqual(events, [
-              { type: 'session.started', sessionId: 'ses_first' },
-              { type: 'session.ended', sessionId: 'ses_first' },
-              { type: 'session.started', sessionId: 'ses_second' }
+              { type: 'session.started', sessionId: 'ses_pane1' },
+              { type: 'session.started', sessionId: 'ses_pane2' },
+              { type: 'session.ended', sessionId: 'ses_pane1' }
             ]);
             adapter.shutdown();
             done();
