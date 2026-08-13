@@ -169,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.closeFloatPanel()
                 },
                 onHeightChange: { [weak self] height in
-                    self?.setHUDHeight(height)
+                    self?.setHUDHeight(height, isFloating: true)
                 }
             )
         )
@@ -186,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.contentViewController = hosting
-        panel.setContentSize(HUDView.clampedSize(idealHeight: hosting.view.fittingSize.height))
+        panel.setContentSize(HUDView.clampedSize(idealHeight: HUDView.floatMinHeight, isFloating: true))
         return panel
     }
 
@@ -234,10 +234,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusImage()
     }
 
-    private func setHUDHeight(_ height: CGFloat) {
-        popover?.contentSize = NSSize(width: HUDView.hudWidth, height: height)
-        floatPanel?.setContentSize(NSSize(width: HUDView.hudWidth, height: height))
-        floatPanel?.layoutIfNeeded()
+    private func setHUDHeight(_ height: CGFloat, isFloating: Bool = false) {
+        if isFloating {
+            floatPanel?.setContentSize(NSSize(width: HUDView.floatWidth, height: height))
+            floatPanel?.layoutIfNeeded()
+        } else {
+            popover?.contentSize = NSSize(width: HUDView.hudWidth, height: height)
+        }
     }
 
     private func updateStatusImage() {

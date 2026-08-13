@@ -14,18 +14,28 @@ struct HUDView: View {
     @State private var contentHeight: CGFloat = minHeight
 
     static let hudWidth: CGFloat = 360
+    static let floatWidth: CGFloat = 420
     static let minHeight: CGFloat = 260
+    static let floatMinHeight: CGFloat = 340
     static let maxHeight: CGFloat = max(minHeight, (NSScreen.main?.visibleFrame.height ?? 900) / 2)
+    static let floatMaxHeight: CGFloat = max(floatMinHeight, (NSScreen.main?.visibleFrame.height ?? 900) * 0.65)
 
-    static func clampedSize(idealHeight: CGFloat) -> CGSize {
-        CGSize(
-            width: hudWidth,
-            height: min(max(idealHeight, minHeight), maxHeight)
+    var currentWidth: CGFloat {
+        isFloating ? Self.floatWidth : Self.hudWidth
+    }
+
+    static func clampedSize(idealHeight: CGFloat, isFloating: Bool = false) -> CGSize {
+        let width = isFloating ? floatWidth : hudWidth
+        let minH = isFloating ? floatMinHeight : minHeight
+        let maxH = isFloating ? floatMaxHeight : maxHeight
+        return CGSize(
+            width: width,
+            height: min(max(idealHeight, minH), maxH)
         )
     }
 
-    static func nextHeight(current: CGFloat, contentHeight: CGFloat) -> CGFloat? {
-        let clamped = clampedSize(idealHeight: contentHeight).height
+    static func nextHeight(current: CGFloat, contentHeight: CGFloat, isFloating: Bool = false) -> CGFloat? {
+        let clamped = clampedSize(idealHeight: contentHeight, isFloating: isFloating).height
         return clamped == current ? nil : clamped
     }
 
@@ -190,7 +200,7 @@ struct HUDView: View {
                 }
             }
             .padding(14)
-            .frame(width: Self.hudWidth)
+            .frame(width: currentWidth)
             .background(
                 GeometryReader { geo in
                     Color.clear.preference(key: ContentHeightKey.self, value: geo.size.height)
@@ -198,10 +208,10 @@ struct HUDView: View {
             )
         }
         .onPreferenceChange(ContentHeightKey.self) { height in
-            guard let next = Self.nextHeight(current: contentHeight, contentHeight: height) else { return }
+            guard let next = Self.nextHeight(current: contentHeight, contentHeight: height, isFloating: isFloating) else { return }
             contentHeight = next
             onHeightChange?(next)
         }
-        .frame(width: Self.hudWidth, height: contentHeight)
+        .frame(width: currentWidth, height: contentHeight)
     }
 }

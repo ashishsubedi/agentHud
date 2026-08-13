@@ -31,6 +31,21 @@ struct HUDViewTests {
         #expect(large.height == HUDView.maxHeight)
     }
 
+    @Test func floatingModeHasWiderAndTallerDimensions() {
+        #expect(HUDView.floatWidth > HUDView.hudWidth)
+        #expect(HUDView.floatMinHeight > HUDView.minHeight)
+        #expect(HUDView.floatWidth == 420)
+        #expect(HUDView.floatMinHeight == 340)
+
+        let floatSmall = HUDView.clampedSize(idealHeight: 100, isFloating: true)
+        #expect(floatSmall.width == HUDView.floatWidth)
+        #expect(floatSmall.height == HUDView.floatMinHeight)
+
+        let floatLarge = HUDView.clampedSize(idealHeight: 3000, isFloating: true)
+        #expect(floatLarge.width == HUDView.floatWidth)
+        #expect(floatLarge.height == HUDView.floatMaxHeight)
+    }
+
     @Test func hudHeightGrowsWithContentUpToMaxThenScrolls() {
         let compact = HUDView.nextHeight(current: 0, contentHeight: 100)
         #expect(compact == HUDView.minHeight)
