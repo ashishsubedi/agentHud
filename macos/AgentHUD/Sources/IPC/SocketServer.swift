@@ -57,6 +57,9 @@ final class SocketServer: @unchecked Sendable {
         lock.unlock()
         guard !alreadyStarted else { return }
 
+        // Prevent SIGPIPE from terminating process on broken socket writes
+        signal(SIGPIPE, SIG_IGN)
+
         try Self.prepareSocketDirectory(for: socketPath)
 
         if FileManager.default.fileExists(atPath: socketPath) {
@@ -213,6 +216,9 @@ final class SocketServer: @unchecked Sendable {
                 if errno == EINTR { continue }
                 break
             }
+            var nosigpipe: Int32 = 1
+            setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
+
             lock.lock()
             let id = nextConnectionID
             nextConnectionID += 1

@@ -310,4 +310,32 @@ struct SocketServerTests {
         #expect(receivedMsg.id == "outgoing-1")
         #expect(receivedMsg.type == .permissionResolve)
     }
+
+    @Test func clientDisconnectDuringServerAckDoesNotCrashWithSIGPIPE() throws {
+        let base = try makeBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let path = socketURL(in: base).path
+
+        let server = server(socketPath: path)
+        try server.start()
+        defer { server.stop() }
+
+        // Connect client, send multiple messages, and immediately close socket while server writes ACKs
+        let client = try TestClient.connect(to: path)
+        let hello = String(decoding: try IPCMessage.encode(helloMessage()), as: UTF8.self)
+        let session = String(decoding: try IPCMessage.encode(sessionMessage(id: "pipe-test")), as: UTF8.self)
+
+        client.send(line: hello)
+        client.send(line: session)
+        client.close()
+
+        Thread.sleep(forTimeInterval: 0.1)
+
+        // Connect a second client to verify server is completely healthy and unaffected
+        let client2 = try TestClient.connect(to: path)
+        defer { client2.close() }
+        client2.send(line: hello)
+        let reply = try client2.readLine()
+        #expect(reply != nil)
+    }
 }
