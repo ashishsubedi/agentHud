@@ -1,0 +1,161 @@
+# 🛡️ Agent HUD
+
+**Native macOS Menu Bar HUD & Permission Gateway for Autonomous AI Coding Agents**
+
+[![macOS](https://img.shields.io/badge/macOS-13.0+-blue?logo=apple&style=flat-square)](https://www.apple.com/macos/)
+[![Swift](https://img.shields.io/badge/Swift-6.0+-orange?logo=swift&style=flat-square)](https://www.swift.org/)
+[![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success?style=flat-square)](#architecture)
+
+Agent HUD is a lightweight, high-performance native macOS menu bar app that observes your AI coding agents in real time. It gives you a clean, non-intrusive UI to monitor active agent sessions, review and approve dangerous tool permissions (such as file modifications and shell commands), answer interactive clarification questions, and navigate directly to the agent's exact terminal tab with a single click.
+
+---
+
+<p align="center">
+  <img src="assets/preview.jpg" alt="Agent HUD Preview" width="480" />
+</p>
+
+---
+
+## ✨ Features
+
+- **⚡ Zero External Dependencies**: Built entirely with Swift standard library, AppKit, and SwiftUI on macOS; pure TypeScript standard library for agent adapters.
+- **🛡️ Native Permission Gate**: Approve, deny, or configure "always allow" policies for dangerous tool calls and terminal commands with a clean native UI.
+- **💬 Interactive Question Prompts**: Answer multi-choice and free-text clarification questions asked by agents directly from the HUD or native macOS notifications.
+- **🎯 Exact 2-Phase Substrate Navigation**: Click any active session to jump directly to its exact workspace, tab, and pane across **Ghostty**, **Herdr**, **tmux**, and **iTerm2**.
+- **🔒 Privacy & Local-First**: 100% in-memory volatile state. Zero databases, zero telemetry, zero analytics, and zero external network calls.
+- **🔔 Actionable System Notifications**: Review permissions and answer agent questions directly from native macOS notification banners without context-switching.
+- **📌 Pinned & Floating Window Modes**: Keep the HUD nestled quietly in your menu bar or pin it as a floating utility window above your workspace.
+
+---
+
+## 🤖 Supported Agents & Integrations
+
+| Agent | Integration Path | Features Supported |
+| :--- | :--- | :--- |
+| **OpenCode** | Official Plugin Adapter (`@agent-hud/opencode-adapter`) | Session tracking, permission interception via HTTP reply API, interactive questions, git branch tracking |
+| **Antigravity CLI (`agy`)** | Native `PreToolUse` Hook & Session Daemon (`@agent-hud/agy-adapter`) | Real-time command approval, session status tracking, tool detail inspection |
+
+---
+
+## 🚀 Quick Start
+
+### 1. Automated Installation
+
+Run the provided setup script to build the Swift app and configure your agent integrations:
+
+```bash
+# Clone the repository
+git clone https://github.com/ashishsubedi/agentHud.git
+cd agentHud
+
+# Install Agent HUD and all integrations (OpenCode & AGY)
+./scripts/dev-install.sh --all
+```
+
+Or install specific integrations:
+```bash
+./scripts/dev-install.sh --opencode   # OpenCode only
+./scripts/dev-install.sh --agy        # Antigravity CLI only
+```
+
+---
+
+### 2. Manual Installation & Build
+
+#### Build & Run the macOS Menu Bar App
+```bash
+cd macos/AgentHUD
+
+# Build the app binary
+swift build -c release
+
+# Launch Agent HUD
+swift run AgentHUD
+```
+
+#### Install OpenCode Plugin
+```bash
+cd integrations/opencode
+npm install
+npm run build
+
+# Link or copy to OpenCode plugin directory
+mkdir -p ~/.config/opencode/plugins/agent-hud
+cp -r dist package.json ~/.config/opencode/plugins/agent-hud/
+```
+
+#### Install Antigravity CLI (`agy`) Hook
+```bash
+cd integrations/agy
+npm install
+npm run build
+
+# Register hook in Antigravity configuration (~/.gemini/config/hooks.json)
+```
+
+---
+
+## 🏛️ Architecture
+
+Agent HUD follows a clean, decoupled client-server architecture over Unix Domain Sockets:
+
+```text
+┌─────────────────────────────────────────────────────────┐
+│                    Terminal Substrates                  │
+│       Ghostty  •  Herdr  •  tmux  •  iTerm2             │
+└──────────────────────────┬──────────────────────────────┘
+                           │
+             ┌─────────────┴─────────────┐
+             ▼                           ▼
+     ┌──────────────┐            ┌──────────────┐
+     │   OpenCode   │            │   AGY CLI    │
+     │  (TS Plugin) │            │ (Hook/Daemon)│
+     └───────┬──────┘            └───────┬──────┘
+             │                           │
+             │   Unix Domain Socket      │
+             │   (NDJSON Wire Protocol)  │
+             └─────────────┬─────────────┘
+                           │
+                           ▼
+     ┌──────────────────────────────────────────┐
+     │             Agent HUD (macOS)            │
+     │      • POSIX Socket Server               │
+     │      • In-Memory Session Store           │
+     │      • SwiftUI MenuBarExtra UI           │
+     │      • 2-Phase Substrate Navigation      │
+     └──────────────────────────────────────────┘
+```
+
+### Exact Terminal Navigation (2-Phase)
+1. **Phase 1 (Host Window Foregrounding)**: Brings the host application (`Ghostty.app`, `iTerm.app`, `Terminal.app`) into focus via `NSRunningApplication`.
+2. **Phase 1.5 (Tab Selection)**: Matches the specific terminal tab via direct PTY title projection (`/dev/ttys00X`) or AppleScript tab search.
+3. **Phase 2 (Substrate Focusing)**: If running inside a multiplexer, switches the internal pane:
+   - **Herdr**: `herdr workspace focus <ws_id>` && `herdr tab focus <tab_id>`
+   - **tmux**: `tmux select-window -t <pane>` && `tmux select-pane -t <pane>`
+
+---
+
+## 🧪 Testing & Verification
+
+All components maintain strict unit and integration test coverage:
+
+```bash
+# Run Swift Core test suite (160+ tests across 19 suites)
+cd macos/AgentHUD
+swift test
+
+# Run OpenCode Adapter tests
+cd integrations/opencode
+npm test
+
+# Run AGY Adapter tests
+cd integrations/agy
+npm test
+```
+
+---
+
+## 📄 License
+
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.

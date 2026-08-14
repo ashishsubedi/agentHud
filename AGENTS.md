@@ -6,18 +6,13 @@ Read this file first. It governs how work is done in this repository.
 
 ## Project in one paragraph
 
-Agent HUD is a native macOS menu bar app that observes OpenCode sessions
-and gives the user a native Approve/Deny UI for permission requests.
-OpenCode → plugin adapter → Unix domain socket (NDJSON) → Swift app →
-user decision → socket back → plugin resolves the permission via the
-OpenCode HTTP reply API. The permission path was proven in M0; the gate
-passed. The app is SwiftUI (`MenuBarExtra`), the adapter is TypeScript
-running inside OpenCode's plugin runtime.
-
-**Read before doing anything:**
-- `docs/PLAN_revised_codex.md` — the implementation plan (milestones M1-M8).
-- `docs/M0_FINDINGS.md` — verified OpenCode behavior. Do not re-research
-  what M0 already answered; do not assume APIs the M0 findings contradict.
+Agent HUD is a native macOS menu bar app that observes AI coding sessions
+(OpenCode, Antigravity CLI, etc.) and gives the user a native Approve/Deny UI for
+permission requests, interactive clarification questions, and 1-click terminal tab navigation.
+Agent → plugin/daemon adapter → Unix domain socket (NDJSON) → Swift app →
+user decision → socket back → adapter resolves the permission via the agent's API.
+The app is SwiftUI (`MenuBarExtra`), the adapters are pure TypeScript running
+inside the agent runtimes or daemon processes.
 
 ---
 
