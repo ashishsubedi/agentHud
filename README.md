@@ -12,7 +12,7 @@ Agent HUD is a lightweight, high-performance native macOS menu bar app that obse
 ---
 
 <p align="center">
-  <img src="assets/preview.jpg" alt="Agent HUD Preview" width="720" />
+  <img src="assets/preview.jpg" alt="Agent HUD Preview" width="760" />
 </p>
 
 ---
@@ -22,10 +22,10 @@ Agent HUD is a lightweight, high-performance native macOS menu bar app that obse
 - **⚡ Zero External Dependencies**: Built entirely with Swift standard library, AppKit, and SwiftUI on macOS; pure TypeScript standard library for agent adapters.
 - **🛡️ Native Permission Gate**: Approve, deny, or configure "always allow" policies for dangerous tool calls and terminal commands with a clean native UI.
 - **💬 Interactive Question Prompts**: Answer multi-choice and free-text clarification questions asked by agents directly from the HUD or native macOS notifications.
-- **🎯 Exact 2-Phase Substrate Navigation**: Click any active session to jump directly to its exact workspace, tab, and pane across **Ghostty**, **Herdr**, **tmux**, and **iTerm2**.
+- **🎯 Exact 2-Phase Substrate Navigation**: Click any active session or permission request card to jump directly to its exact workspace, tab, and pane across **Ghostty**, **Herdr**, **tmux**, and **iTerm2**.
+- **🪟 Resizable Floating Window & Dynamic Scaling**: Pin the HUD as a floating utility window above your workspace and resize it freely—typography and layout fluidly scale with the window.
 - **🔒 Privacy & Local-First**: 100% in-memory volatile state. Zero databases, zero telemetry, zero analytics, and zero external network calls.
 - **🔔 Actionable System Notifications**: Review permissions and answer agent questions directly from native macOS notification banners without context-switching.
-- **📌 Pinned & Floating Window Modes**: Keep the HUD nestled quietly in your menu bar or pin it as a floating utility window above your workspace.
 
 ---
 
@@ -33,8 +33,8 @@ Agent HUD is a lightweight, high-performance native macOS menu bar app that obse
 
 | Agent | Integration Path | Features Supported |
 | :--- | :--- | :--- |
-| **OpenCode** | Official Plugin Adapter (`@agent-hud/opencode-adapter`) | Session tracking, permission interception via HTTP reply API, interactive questions, git branch tracking |
-| **Antigravity CLI (`agy`)** | Native `PreToolUse` Hook & Session Daemon (`@agent-hud/agy-adapter`) | Real-time command approval, session status tracking, tool detail inspection |
+| **OpenCode** | Official Plugin Adapter (`@agent-hud/opencode-adapter`) | Session tracking, permission interception via HTTP reply API, interactive questions, git branch tracking, direct TTY tagging |
+| **Antigravity CLI (`agy`)** | Native `PreToolUse` Hook & Session Daemon (`@agent-hud/agy-adapter`) | Real-time command approval, session status tracking, tool detail inspection, direct TTY tagging |
 
 ---
 
@@ -141,15 +141,15 @@ Agent HUD follows a clean, decoupled client-server architecture over Unix Domain
 All components maintain strict unit and integration test coverage:
 
 ```bash
-# Run Swift Core test suite (160+ tests across 19 suites)
+# Run Swift Core test suite (165 tests across 19 suites)
 cd macos/AgentHUD
 swift test
 
-# Run OpenCode Adapter tests
+# Run OpenCode Adapter tests (37 tests)
 cd integrations/opencode
 npm test
 
-# Run AGY Adapter tests
+# Run AGY Adapter tests (23 tests)
 cd integrations/agy
 npm test
 ```
