@@ -51,6 +51,17 @@ All sub-milestones (**M11.1 through M11.6**) have been implemented following str
 * **Context**: Process PIDs can be recycled after an agent terminates.
 * **Decision**: Host app activation validates that `NSRunningApplication.localizedName` matches `context.application` before activating. Substrate strategies verify target liveness and log warnings on failure without throwing or interrupting the user.
 
+### Decision 5: Direct TTY Identity Projection & "Never Guess" Principle
+* **Context**: When multiple OpenCode/AGY sessions run in the exact same directory and branch across plain Ghostty tabs, project metadata is identical and OpenCode's TUI screen buffer captures standard stdout.
+* **Decision**: 
+  - Both OpenCode and AGY adapters open the discovered `/dev/ttys00X` device file directly via `fs.openSync` and write an ANSI OSC 0 title sequence (`\x1b]0;${agent} [${shortId}]\x07`).
+  - Swift's `GhosttyNavigationStrategy` also projects this tag via direct `FileHandle` write during activation.
+  - Ghostty tab search implements a strict 3-pass strategy:
+    1. Exact Session ID tag (`[8f3a21]`)
+    2. Single distinct agent title (`OpenCode`, `AGY`, `herdr`)
+    3. Working directory fallback
+  - **"Never Guess" Rule**: If no exact match is proven, Agent HUD brings the Ghostty window forward and stops without guessing a random tab.
+
 ---
 
 ## 3. Substrate Implementation Matrix
