@@ -32,59 +32,70 @@ struct QuestionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * scale) {
-            if let sessionDisplayName, !sessionDisplayName.isEmpty {
-                let header = HStack(spacing: 6 * scale) {
-                    Circle()
-                        .fill(Color.blue)
-                        .frame(width: 8 * scale, height: 8 * scale)
-                    Text(sessionDisplayName)
-                        .font(.system(size: 11 * scale, weight: .bold))
-                    if let agent, !agent.isEmpty {
-                        Text(agent)
-                            .font(.system(size: 9.5 * scale, weight: .semibold))
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 5 * scale)
-                            .padding(.vertical, 1.5 * scale)
-                            .background(Color.primary.opacity(0.06))
-                            .cornerRadius(4 * scale)
+            // Interactive Header & Prompt Title (Clicking navigates to session)
+            VStack(alignment: .leading, spacing: 6 * scale) {
+                if let sessionDisplayName, !sessionDisplayName.isEmpty {
+                    HStack(spacing: 6 * scale) {
+                        Circle()
+                            .fill(Color.blue)
+                            .frame(width: 8 * scale, height: 8 * scale)
+                        Text(sessionDisplayName)
+                            .font(.system(size: 11 * scale, weight: .bold))
+                            .foregroundColor(.primary)
+                        if let agent, !agent.isEmpty {
+                            Text(agent)
+                                .font(.system(size: 9.5 * scale, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .padding(.horizontal, 5 * scale)
+                                .padding(.vertical, 1.5 * scale)
+                                .background(Color.primary.opacity(0.06))
+                                .cornerRadius(4 * scale)
+                        }
+                        if let projectPath, !projectPath.isEmpty {
+                            Text(projectPath)
+                                .font(.system(size: 9.5 * scale))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer()
+                        if onActivate != nil {
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: 10 * scale))
+                                .foregroundColor(.secondary.opacity(0.7))
+                        }
                     }
-                    if let projectPath, !projectPath.isEmpty {
-                        Text(projectPath)
-                            .font(.system(size: 9.5 * scale))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
+                    .padding(.bottom, 2)
                 }
-                .padding(.bottom, 2)
 
-                if let onActivate {
-                    Button {
-                        onActivate()
-                    } label: {
-                        header
-                            .contentShape(Rectangle())
+                HStack(spacing: 6 * scale) {
+                    Image(systemName: "questionmark.bubble.fill")
+                        .foregroundColor(.blue)
+                        .font(.system(size: 13 * scale, weight: .semibold))
+                    Text("Clarification Prompt")
+                        .font(.system(size: 13 * scale, weight: .bold))
+                        .foregroundColor(.primary)
+                    Spacer()
+                    Text("Awaiting Response")
+                        .font(.system(size: 11 * scale))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                onActivate?()
+            }
+            .onHover { hovering in
+                if onActivate != nil {
+                    if hovering {
+                        NSCursor.pointingHand.push()
+                    } else {
+                        NSCursor.pop()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open \(sessionDisplayName) session")
-                } else {
-                    header
                 }
             }
 
-            HStack(spacing: 6 * scale) {
-                Image(systemName: "questionmark.bubble.fill")
-                    .foregroundColor(.blue)
-                    .font(.system(size: 13 * scale, weight: .semibold))
-                Text("Clarification Prompt")
-                    .font(.system(size: 13 * scale, weight: .bold))
-                    .foregroundColor(.primary)
-                Spacer()
-                Text("Awaiting Response")
-                    .font(.system(size: 11 * scale))
-                    .foregroundColor(.secondary)
-            }
-
+            // Question Items and Inputs
             ForEach(request.questions.indices, id: \.self) { index in
                 let item = request.questions[index]
                 VStack(alignment: .leading, spacing: 4 * scale) {
@@ -133,6 +144,7 @@ struct QuestionView: View {
                 }
             }
 
+            // Action Buttons Row
             HStack(spacing: 8 * scale) {
                 Button {
                     onResolve?(.answer, answers())

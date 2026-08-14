@@ -12,92 +12,102 @@ struct PermissionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * scale) {
-            // Optional Session Header
-            if let sessionDisplayName, !sessionDisplayName.isEmpty {
-                let header = HStack(spacing: 6 * scale) {
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width: 8 * scale, height: 8 * scale)
-                    Text(sessionDisplayName)
-                        .font(.system(size: 11 * scale, weight: .bold))
-                    if let agent, !agent.isEmpty {
-                        Text(agent)
-                            .font(.system(size: 9.5 * scale, weight: .semibold))
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 5 * scale)
-                            .padding(.vertical, 1.5 * scale)
-                            .background(Color.primary.opacity(0.06))
-                            .cornerRadius(4 * scale)
+            // Interactive Header, Tool Info, and Command area (Clicking navigates to session)
+            VStack(alignment: .leading, spacing: 6 * scale) {
+                // Session Header
+                if let sessionDisplayName, !sessionDisplayName.isEmpty {
+                    HStack(spacing: 6 * scale) {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 8 * scale, height: 8 * scale)
+                        Text(sessionDisplayName)
+                            .font(.system(size: 11 * scale, weight: .bold))
+                            .foregroundColor(.primary)
+                        if let agent, !agent.isEmpty {
+                            Text(agent)
+                                .font(.system(size: 9.5 * scale, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .padding(.horizontal, 5 * scale)
+                                .padding(.vertical, 1.5 * scale)
+                                .background(Color.primary.opacity(0.06))
+                                .cornerRadius(4 * scale)
+                        }
+                        if let projectPath, !projectPath.isEmpty {
+                            Text(projectPath)
+                                .font(.system(size: 9.5 * scale))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer()
+                        if onActivate != nil {
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: 10 * scale))
+                                .foregroundColor(.secondary.opacity(0.7))
+                        }
                     }
-                    if let projectPath, !projectPath.isEmpty {
-                        Text(projectPath)
-                            .font(.system(size: 9.5 * scale))
-                            .foregroundColor(.secondary)
+                    .padding(.bottom, 2)
+                }
+
+                // Hero-style Warning Header
+                HStack(spacing: 6 * scale) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.yellow)
+                        .font(.system(size: 13 * scale, weight: .semibold))
+                    Text("Permission Request")
+                        .font(.system(size: 13 * scale, weight: .bold))
+                        .foregroundColor(.primary)
+                    Spacer()
+                    Text("tool: \(request.tool)")
+                        .font(.system(size: 11 * scale, weight: .medium, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+
+                if let description = request.description, !description.isEmpty, description != request.command {
+                    Text(description)
+                        .font(.system(size: 11.5 * scale))
+                        .foregroundColor(.secondary)
+                }
+
+                // Monospaced Command Code Box
+                if let command = request.command, !command.isEmpty {
+                    Text(command)
+                        .font(.system(size: 11.5 * scale, weight: .medium, design: .monospaced))
+                        .foregroundColor(.primary.opacity(0.95))
+                        .padding(8 * scale)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.black.opacity(0.35))
+                        .cornerRadius(6 * scale)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6 * scale)
+                                .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+                        )
+                }
+
+                if let workingDir = request.workingDirectory, !workingDir.isEmpty {
+                    HStack(spacing: 4 * scale) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 10 * scale))
+                        Text(workingDir)
+                            .font(.system(size: 10 * scale))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
+                    .foregroundColor(.secondary)
                 }
-                .padding(.bottom, 2)
-
-                if let onActivate {
-                    Button {
-                        onActivate()
-                    } label: {
-                        header
-                            .contentShape(Rectangle())
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                onActivate?()
+            }
+            .onHover { hovering in
+                if onActivate != nil {
+                    if hovering {
+                        NSCursor.pointingHand.push()
+                    } else {
+                        NSCursor.pop()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open \(sessionDisplayName) session")
-                } else {
-                    header
                 }
-            }
-
-            // Hero-style Warning Header
-            HStack(spacing: 6 * scale) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.yellow)
-                    .font(.system(size: 13 * scale, weight: .semibold))
-                Text("Permission Request")
-                    .font(.system(size: 13 * scale, weight: .bold))
-                    .foregroundColor(.primary)
-                Spacer()
-                Text("tool: \(request.tool)")
-                    .font(.system(size: 11 * scale, weight: .medium, design: .monospaced))
-                    .foregroundColor(.secondary)
-            }
-
-            if let description = request.description, !description.isEmpty, description != request.command {
-                Text(description)
-                    .font(.system(size: 11.5 * scale))
-                    .foregroundColor(.secondary)
-            }
-
-            // Monospaced Command Code Box
-            if let command = request.command, !command.isEmpty {
-                Text(command)
-                    .font(.system(size: 11.5 * scale, weight: .medium, design: .monospaced))
-                    .foregroundColor(.primary.opacity(0.95))
-                    .padding(8 * scale)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.black.opacity(0.35))
-                    .cornerRadius(6 * scale)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6 * scale)
-                            .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
-                    )
-            }
-
-            if let workingDir = request.workingDirectory, !workingDir.isEmpty {
-                HStack(spacing: 4 * scale) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 10 * scale))
-                    Text(workingDir)
-                        .font(.system(size: 10 * scale))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .foregroundColor(.secondary)
             }
 
             // Action Buttons Row
