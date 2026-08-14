@@ -274,4 +274,52 @@ describe('AGY Adapter', () => {
       else delete process.env.TERM_PROGRAM;
     }
   });
+
+  describe('detectTerminalTarget (agy)', () => {
+    it('detects Herdr pane target from environment variables', async () => {
+      const { detectTerminalTarget } = await import('../dist/activation.js');
+      const target = detectTerminalTarget({
+        HERDR_ENV: '1',
+        HERDR_PANE_ID: 'pane-agy-1',
+        HERDR_TAB_ID: 'tab-agy-1',
+        HERDR_WORKSPACE_ID: 'ws-agy-1',
+        HERDR_SOCKET_PATH: '/tmp/herdr.sock'
+      });
+      assert.deepStrictEqual(target, {
+        kind: 'herdr',
+        paneId: 'pane-agy-1',
+        tabId: 'tab-agy-1',
+        workspaceId: 'ws-agy-1',
+        socketPath: '/tmp/herdr.sock'
+      });
+    });
+
+    it('detects tmux pane target from TMUX_PANE and TMUX', async () => {
+      const { detectTerminalTarget } = await import('../dist/activation.js');
+      const target = detectTerminalTarget({
+        TMUX_PANE: '%8',
+        TMUX: '/tmp/tmux-501/default,4321,0'
+      });
+      assert.deepStrictEqual(target, {
+        kind: 'tmux',
+        paneId: '%8',
+        socketPath: '/tmp/tmux-501/default'
+      });
+    });
+
+    it('detects Ghostty target from TERM_PROGRAM and includes PID', async () => {
+      const { detectTerminalTarget } = await import('../dist/activation.js');
+      const target = detectTerminalTarget({
+        TERM_PROGRAM: 'ghostty'
+      }, 54321);
+      assert.strictEqual(target?.kind, 'ghostty');
+      assert.strictEqual(target?.processPid, 54321);
+    });
+
+    it('returns undefined when no target environment is present', async () => {
+      const { detectTerminalTarget } = await import('../dist/activation.js');
+      const target = detectTerminalTarget({});
+      assert.strictEqual(target, undefined);
+    });
+  });
 });

@@ -16,7 +16,7 @@ final class AgentHUDCoordinator {
         store: SessionStore = SessionStore(),
         notificationManager: NotificationManager = NotificationManager(),
         alertManager: AlertManager = AlertManager(),
-        activationService: SessionActivationService = NSRunningApplicationActivationService(),
+        activationService: SessionActivationService = TwoPhaseSessionActivationService(),
         sessionDisconnectDebounceMs: Int = 3000
     ) {
         self.store = store

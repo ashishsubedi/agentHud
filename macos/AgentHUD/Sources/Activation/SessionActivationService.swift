@@ -1,22 +1,22 @@
 import Foundation
 import AppKit
 
-enum SessionActivationError: Error, Equatable, Sendable {
+public enum SessionActivationError: Error, Equatable, Sendable {
     case noContext
     case processNotFound
     case pidMismatch
 }
 
-protocol SessionActivationService {
+public protocol SessionActivationService {
     func activate(session: AgentSession) throws
 }
 
-struct NSRunningApplicationActivationService: SessionActivationService {
+public struct NSRunningApplicationActivationService: SessionActivationService {
     private let lookup: (pid_t) -> (localizedName: String?, pid: pid_t)?
     private let lookupByName: (String) -> (localizedName: String?, pid: pid_t)?
     private let activateApp: (pid_t) -> Void
 
-    init(
+    public init(
         lookup: ((pid_t) -> (localizedName: String?, pid: pid_t)?)? = nil,
         lookupByName: ((String) -> (localizedName: String?, pid: pid_t)?)? = nil,
         activateApp: ((pid_t) -> Void)? = nil
@@ -41,7 +41,7 @@ struct NSRunningApplicationActivationService: SessionActivationService {
         }
     }
 
-    func activate(session: AgentSession) throws {
+    public func activate(session: AgentSession) throws {
         guard let context = session.activationContext,
               context.pid != nil || context.application != nil else {
             throw SessionActivationError.noContext

@@ -292,4 +292,152 @@ struct ProtocolTests {
             _ = try IPCMessage.decode(data)
         }
     }
+
+    @Test func sessionStartedWithTerminalTargetRoundTrips() throws {
+        let target = TerminalTarget(
+            kind: .tmux,
+            paneId: "%3",
+            socketPath: "/tmp/tmux-501/default"
+        )
+        let context = SessionActivationContext(
+            application: "Ghostty",
+            pid: 12345,
+            terminalTarget: target
+        )
+        let message = IPCMessage(
+            version: 1,
+            id: "msg-nav-1",
+            timestamp: Date(timeIntervalSince1970: 1_728_000_000),
+            agent: "opencode",
+            sessionId: "ses_123",
+            type: .sessionStarted,
+            payload: .sessionStarted(SessionStartedPayload(
+                projectPath: "/tmp/proj",
+                displayName: "proj",
+                activationContext: context
+            ))
+        )
+        let encoded = try IPCMessage.encode(message)
+        let decoded = try IPCMessage.decode(encoded)
+        #expect(decoded == message)
+
+        guard case .sessionStarted(let payload) = decoded.payload else {
+            Issue.record("expected sessionStarted payload")
+            return
+        }
+        #expect(payload.activationContext?.terminalTarget?.kind == .tmux)
+        #expect(payload.activationContext?.terminalTarget?.paneId == "%3")
+        #expect(payload.activationContext?.terminalTarget?.socketPath == "/tmp/tmux-501/default")
+    }
+
+    @Test func sessionStartedDecodesAllTerminalTargetKinds() throws {
+        let jsonHerdr = """
+        {
+          "version": 1,
+          "id": "m1",
+          "timestamp": "2026-08-14T00:00:00Z",
+          "agent": "agy",
+          "sessionId": "ses_h",
+          "type": "session.started",
+          "payload": {
+            "displayName": "backend",
+            "activationContext": {
+              "application": "Ghostty",
+              "pid": 111,
+              "terminalTarget": {
+                "kind": "herdr",
+                "paneId": "pane_abc",
+                "tabId": "tab_1",
+                "workspaceId": "ws_1",
+                "socketPath": "/tmp/herdr.sock"
+              }
+            }
+          }
+        }
+        """
+        let msgHerdr = try IPCMessage.decode(Data(jsonHerdr.utf8))
+        guard case .sessionStarted(let pHerdr) = msgHerdr.payload else {
+            Issue.record("expected session.started")
+            return
+        }
+        #expect(pHerdr.activationContext?.terminalTarget?.kind == .herdr)
+        #expect(pHerdr.activationContext?.terminalTarget?.paneId == "pane_abc")
+        #expect(pHerdr.activationContext?.terminalTarget?.tabId == "tab_1")
+
+        let jsonGhostty = """
+        {
+          "version": 1,
+          "id": "m2",
+          "timestamp": "2026-08-14T00:00:00Z",
+          "agent": "opencode",
+          "sessionId": "ses_g",
+          "type": "session.started",
+          "payload": {
+            "displayName": "frontend",
+            "activationContext": {
+              "application": "Ghostty",
+              "pid": 222,
+              "terminalTarget": {
+                "kind": "ghostty",
+                "tty": "/dev/ttys005",
+                "processPid": 333
+              }
+            }
+          }
+        }
+        """
+        let msgGhostty = try IPCMessage.decode(Data(jsonGhostty.utf8))
+        guard case .sessionStarted(let pGhostty) = msgGhostty.payload else {
+            Issue.record("expected session.started")
+            return
+        }
+        #expect(pGhostty.activationContext?.terminalTarget?.kind == .ghostty)
+        #expect(pGhostty.activationContext?.terminalTarget?.tty == "/dev/ttys005")
+        #expect(pGhostty.activationContext?.terminalTarget?.processPid == 333)
+    }
+
+    @Test func navigationCapabilityReflectsContext() {
+        let sessionNone = AgentSession(
+            sessionId: "s0",
+            agent: "opencode",
+            displayName: "s0",
+            projectPath: "/tmp"
+        )
+        #expect(sessionNone.navigationCapability == .none)
+
+        let sessionHostOnly = AgentSession(
+            sessionId: "s1",
+            agent: "opencode",
+            displayName: "s1",
+            projectPath: "/tmp",
+            activationContext: SessionActivationContext(application: "Ghostty", pid: 123)
+        )
+        #expect(sessionHostOnly.navigationCapability == .hostAppOnly)
+
+        let sessionTmux = AgentSession(
+            sessionId: "s2",
+            agent: "opencode",
+            displayName: "s2",
+            projectPath: "/tmp",
+            activationContext: SessionActivationContext(
+                application: "Ghostty",
+                pid: 123,
+                terminalTarget: TerminalTarget(kind: .tmux, paneId: "%1")
+            )
+        )
+        #expect(sessionTmux.navigationCapability == .exactTarget(.tmux))
+
+        let sessionHerdr = AgentSession(
+            sessionId: "s3",
+            agent: "agy",
+            displayName: "s3",
+            projectPath: "/tmp",
+            activationContext: SessionActivationContext(
+                application: "Ghostty",
+                pid: 123,
+                terminalTarget: TerminalTarget(kind: .herdr, paneId: "p1")
+            )
+        )
+        #expect(sessionHerdr.navigationCapability == .exactTarget(.herdr))
+    }
 }

@@ -24,9 +24,34 @@ export interface AckPayload {
   error?: string;
 }
 
+export type TerminalTarget =
+  | {
+      kind: 'herdr';
+      paneId: string;
+      tabId?: string;
+      workspaceId?: string;
+      socketPath?: string;
+    }
+  | {
+      kind: 'tmux';
+      paneId: string;
+      socketPath?: string;
+    }
+  | {
+      kind: 'ghostty';
+      tty?: string;
+      processPid?: number;
+    }
+  | {
+      kind: 'iterm2';
+      sessionGuid?: string;
+      tty?: string;
+    };
+
 export interface SessionActivationContext {
-  application: string;
-  pid: number;
+  application?: string;
+  pid?: number;
+  terminalTarget?: TerminalTarget;
 }
 
 export interface SessionStartedPayload {

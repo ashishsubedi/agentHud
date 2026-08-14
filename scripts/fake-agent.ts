@@ -2,6 +2,7 @@ import * as net from 'node:net';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import * as crypto from 'node:crypto';
+import { detectActivationContext } from '../integrations/opencode/src/activation.js';
 
 const defaultSocketPath = path.join(
   os.homedir(),
@@ -90,6 +91,8 @@ function sendHello(): void {
 }
 
 function sendSessionStarted(): void {
+  const activationContext = detectActivationContext();
+  console.log(`-> Detected activation context:`, JSON.stringify(activationContext, null, 2));
   const msg = {
     version: 1,
     id: crypto.randomUUID(),
@@ -100,7 +103,8 @@ function sendSessionStarted(): void {
     payload: {
       projectPath: process.cwd(),
       displayName: path.basename(process.cwd()),
-      branch: 'main'
+      branch: 'main',
+      activationContext
     }
   };
   console.log(`-> Sending session.started (${sessionId})`);

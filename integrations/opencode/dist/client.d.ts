@@ -1,4 +1,4 @@
-import type { MessageEnvelope } from './protocol.js';
+import type { MessageEnvelope, SessionActivationContext } from './protocol.js';
 export interface AgentHUDClientOptions {
     socketPath?: string;
     agentVersion?: string;
@@ -28,10 +28,7 @@ export declare class AgentHUDClient {
     close(): void;
     get connected(): boolean;
     send(msg: MessageEnvelope): boolean;
-    sendSessionStarted(sessionId: string, projectPath: string, displayName: string, branch?: string, activationContext?: {
-        application: string;
-        pid: number;
-    }): boolean;
+    sendSessionStarted(sessionId: string, projectPath: string, displayName: string, branch?: string, activationContext?: SessionActivationContext): boolean;
     sendSessionUpdated(sessionId: string, status: 'idle' | 'working', currentTool?: string, detail?: string): boolean;
     sendSessionEnded(sessionId: string): boolean;
     sendQuestionRequested(sessionId: string, questionId: string, questions: unknown[], tool?: string): boolean;

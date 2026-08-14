@@ -5,7 +5,8 @@ import * as crypto from 'node:crypto';
 import type {
   MessageEnvelope,
   PermissionResolvePayload,
-  QuestionResolvePayload
+  QuestionResolvePayload,
+  SessionActivationContext
 } from './protocol.js';
 import {
   encodeMessage,
@@ -112,7 +113,7 @@ export class AgentHUDClient {
     projectPath: string,
     displayName: string,
     branch?: string,
-    activationContext?: { application: string; pid: number }
+    activationContext?: SessionActivationContext
   ): boolean {
     return this.send({
       version: 1,

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { parseMessage, encodeMessage } from '../dist/protocol.js';
 import { AgentHUDClient } from '../dist/client.js';
 import { createAgentHUDAdapter } from '../dist/adapter.js';
-import { appNameFromComm, findTerminalAncestor, detectActivationContext } from '../dist/activation.js';
+import { appNameFromComm, findTerminalAncestor, detectActivationContext, detectTerminalTarget } from '../dist/activation.js';
 import * as pluginMod from '../dist/index.js';
 
 describe('OpenCode Adapter', () => {
@@ -16,7 +16,12 @@ describe('OpenCode Adapter', () => {
   let socketPath: string;
   let server: net.Server | null = null;
   const envSnapshot: Record<string, string | undefined> = {};
-  const terminalEnvVars = ['TERM_PROGRAM', 'GHOSTTY_RESOURCES_DIR', 'KITTY_WINDOW_ID', 'ALACRITTY_SOCKET', 'VSCODE_INJECTION', 'VSCODE_PID', 'LC_TERMINAL'];
+  const terminalEnvVars = [
+    'TERM_PROGRAM', 'GHOSTTY_RESOURCES_DIR', 'KITTY_WINDOW_ID', 'ALACRITTY_SOCKET',
+    'VSCODE_INJECTION', 'VSCODE_PID', 'LC_TERMINAL',
+    'HERDR_ENV', 'HERDR_PANE_ID', 'HERDR_TAB_ID', 'HERDR_WORKSPACE_ID', 'HERDR_SOCKET_PATH',
+    'TMUX', 'TMUX_PANE', 'ITERM_SESSION_ID'
+  ];
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahud-adapter-test-'));
@@ -302,6 +307,69 @@ describe('OpenCode Adapter', () => {
     const ctx4 = detectActivationContext();
     assert.strictEqual(ctx4?.application, 'Ghostty');
     delete process.env.GHOSTTY_RESOURCES_DIR;
+  });
+
+  describe('detectTerminalTarget', () => {
+    it('detects Herdr pane target from environment variables', () => {
+      const target = detectTerminalTarget({
+        HERDR_ENV: '1',
+        HERDR_PANE_ID: 'pane-999',
+        HERDR_TAB_ID: 'tab-888',
+        HERDR_WORKSPACE_ID: 'ws-777',
+        HERDR_SOCKET_PATH: '/tmp/herdr.sock'
+      });
+      assert.deepStrictEqual(target, {
+        kind: 'herdr',
+        paneId: 'pane-999',
+        tabId: 'tab-888',
+        workspaceId: 'ws-777',
+        socketPath: '/tmp/herdr.sock'
+      });
+    });
+
+    it('detects tmux pane target from TMUX_PANE and TMUX', () => {
+      const target = detectTerminalTarget({
+        TMUX_PANE: '%5',
+        TMUX: '/tmp/tmux-501/default,1234,0'
+      });
+      assert.deepStrictEqual(target, {
+        kind: 'tmux',
+        paneId: '%5',
+        socketPath: '/tmp/tmux-501/default'
+      });
+    });
+
+    it('detects Ghostty target from TERM_PROGRAM and includes PID', () => {
+      const target = detectTerminalTarget({
+        TERM_PROGRAM: 'ghostty'
+      }, 12345);
+      assert.strictEqual(target?.kind, 'ghostty');
+      assert.strictEqual(target?.processPid, 12345);
+    });
+
+    it('detects iTerm2 target from ITERM_SESSION_ID', () => {
+      const target = detectTerminalTarget({
+        ITERM_SESSION_ID: 'w0t0p0:guid-123'
+      }, 12345);
+      assert.strictEqual(target?.kind, 'iterm2');
+      assert.strictEqual(target?.sessionGuid, 'w0t0p0:guid-123');
+    });
+
+    it('returns undefined when no target environment is present', () => {
+      const target = detectTerminalTarget({});
+      assert.strictEqual(target, undefined);
+    });
+
+    it('attaches terminalTarget in detectActivationContext when present', () => {
+      process.env.HERDR_PANE_ID = 'pane-123';
+      process.env.HERDR_TAB_ID = 'tab-abc';
+      const ctx = detectActivationContext();
+      assert.strictEqual(ctx?.terminalTarget?.kind, 'herdr');
+      assert.strictEqual(ctx?.terminalTarget?.paneId, 'pane-123');
+      assert.strictEqual(ctx?.terminalTarget?.tabId, 'tab-abc');
+      delete process.env.HERDR_PANE_ID;
+      delete process.env.HERDR_TAB_ID;
+    });
   });
 
   it('maps the always decision to the always HTTP response', (t, done) => {
