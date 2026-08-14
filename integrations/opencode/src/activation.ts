@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import type { SessionActivationContext, TerminalTarget } from './protocol.js';
 
@@ -160,13 +161,50 @@ export function detectActivationContext(
   return undefined;
 }
 
-export function setTerminalTitle(agent: string, sessionId: string, stream?: { write: (s: string) => boolean | void }) {
+export interface SetTerminalTitleOptions {
+  ttyPath?: string;
+  stream?: { write: (s: string) => boolean | void };
+  openSync?: (path: string, flags: string) => number;
+  writeSync?: (fd: number, data: string) => number;
+  closeSync?: (fd: number) => void;
+}
+
+export function setTerminalTitle(agent: string, sessionId: string, optionsOrStream?: SetTerminalTitleOptions | { write: (s: string) => boolean | void }) {
   try {
-    const targetStream = stream || (typeof process !== 'undefined' ? process.stdout : undefined);
-    if (targetStream && typeof targetStream.write === 'function') {
-      const shortId = sessionId.length > 6 ? sessionId.slice(-6) : sessionId;
-      const title = `${agent} [${shortId}]`;
-      targetStream.write(`\x1b]0;${title}\x07`);
+    const shortId = sessionId.length > 6 ? sessionId.slice(-6) : sessionId;
+    const title = `${agent} [${shortId}]`;
+    const seq = `\x1b]0;${title}\x07`;
+
+    // 1. If explicit stream passed
+    if (optionsOrStream && 'write' in optionsOrStream && typeof optionsOrStream.write === 'function') {
+      optionsOrStream.write(seq);
+      return;
+    }
+
+    const options = (optionsOrStream as SetTerminalTitleOptions) || {};
+    if (options.stream && typeof options.stream.write === 'function') {
+      options.stream.write(seq);
+      return;
+    }
+
+    // 2. Direct TTY write
+    const openFn = options.openSync || fs.openSync;
+    const writeFn = options.writeSync || fs.writeSync;
+    const closeFn = options.closeSync || fs.closeSync;
+
+    const ttyCandidates = [options.ttyPath, '/dev/tty'].filter(Boolean) as string[];
+    for (const ttyPath of ttyCandidates) {
+      try {
+        const fd = openFn(ttyPath, 'w');
+        writeFn(fd, seq);
+        closeFn(fd);
+        return;
+      } catch {}
+    }
+
+    // 3. Fallback to process.stdout
+    if (typeof process !== 'undefined' && process.stdout && typeof process.stdout.write === 'function') {
+      process.stdout.write(seq);
     }
   } catch {}
 }

@@ -171,7 +171,7 @@ export function createAgentHUDAdapter(
     currentSessionId = sessionId;
 
     if (isNew) {
-      setTerminalTitle('OpenCode', sessionId);
+      setTerminalTitle('OpenCode', sessionId, { ttyPath: activationContext?.terminalTarget?.tty });
       if (hudClient.connected) {
         hudClient.sendSessionStarted(sessionId, projectPath, displayName, getGitBranch(projectPath), activationContext);
       }

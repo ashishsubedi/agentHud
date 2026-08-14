@@ -96,7 +96,7 @@ export async function ensureAgySession(params: AgySessionParams): Promise<AgySes
                 activationContext
               }
             };
-            setTerminalTitle('AGY', params.conversationId);
+            setTerminalTitle('AGY', params.conversationId, { ttyPath: activationContext?.terminalTarget?.tty });
             client.write(JSON.stringify(sessionStartMsg) + '\n');
 
             handle = {

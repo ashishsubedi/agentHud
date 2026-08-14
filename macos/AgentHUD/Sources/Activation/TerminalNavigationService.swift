@@ -203,6 +203,23 @@ public struct GhosttyNavigationStrategy: TerminalNavigationStrategy {
 
         try runScript(script)
     }
+
+    public func ensureTerminalTitleTag(session: AgentSession) {
+        guard let ttyPath = session.activationContext?.terminalTarget?.tty,
+              ttyPath.hasPrefix("/dev/ttys"),
+              FileManager.default.fileExists(atPath: ttyPath) else { return }
+
+        let shortId = session.sessionId.count > 6 ? String(session.sessionId.suffix(6)) : session.sessionId
+        let agentTitle = session.agent.lowercased() == "opencode" ? "OpenCode" : session.agent.uppercased()
+        let tagSequence = "\u{001B}]0;\(agentTitle) [\(shortId)]\u{0007}"
+
+        if let handle = FileHandle(forWritingAtPath: ttyPath) {
+            defer { try? handle.close() }
+            if let data = tagSequence.data(using: .utf8) {
+                try? handle.write(contentsOf: data)
+            }
+        }
+    }
 }
 
 public struct CompositeTerminalNavigationService: TerminalNavigationService {
@@ -245,6 +262,7 @@ public struct TwoPhaseSessionActivationService: SessionActivationService {
 
         // Phase 1.5: If host application is Ghostty, ensure the correct Ghostty tab is selected
         if session.activationContext?.application?.lowercased().contains("ghostty") == true {
+            ghosttyStrategy.ensureTerminalTitleTag(session: session)
             try? ghosttyStrategy.navigateHostTab(for: session)
         }
 

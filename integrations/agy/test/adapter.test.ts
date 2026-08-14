@@ -287,6 +287,32 @@ describe('AGY Adapter', () => {
     assert.strictEqual(written, '\x1b]0;AGY [789abc]\x07');
   });
 
+  it('writes OSC sequence directly to target tty path when provided', async () => {
+    const { setTerminalTitle } = await import('../dist/activation.js');
+    const openedPaths: string[] = [];
+    const writtenData: string[] = [];
+    let closed = false;
+
+    setTerminalTitle('AGY', 'conv_123456789abc', {
+      ttyPath: '/dev/ttys043',
+      openSync: (p) => {
+        openedPaths.push(p);
+        return 99;
+      },
+      writeSync: (fd, data) => {
+        writtenData.push(data);
+        return data.length;
+      },
+      closeSync: (fd) => {
+        closed = true;
+      }
+    });
+
+    assert.deepStrictEqual(openedPaths, ['/dev/ttys043']);
+    assert.deepStrictEqual(writtenData, ['\x1b]0;AGY [789abc]\x07']);
+    assert.strictEqual(closed, true);
+  });
+
   describe('detectTerminalTarget (agy)', () => {
     it('detects Herdr pane target from environment variables', async () => {
       const { detectTerminalTarget } = await import('../dist/activation.js');

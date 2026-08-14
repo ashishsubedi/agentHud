@@ -26,10 +26,14 @@ export type TerminalTarget = {
     tabId?: string;
     workspaceId?: string;
     socketPath?: string;
+    tty?: string;
+    processPid?: number;
 } | {
     kind: 'tmux';
     paneId: string;
     socketPath?: string;
+    tty?: string;
+    processPid?: number;
 } | {
     kind: 'ghostty';
     tty?: string;
@@ -38,6 +42,7 @@ export type TerminalTarget = {
     kind: 'iterm2';
     sessionGuid?: string;
     tty?: string;
+    processPid?: number;
 };
 export interface SessionActivationContext {
     application?: string;

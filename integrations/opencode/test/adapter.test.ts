@@ -567,6 +567,31 @@ describe('OpenCode Adapter', () => {
     assert.strictEqual(written, '\x1b]0;OpenCode [789abc]\x07');
   });
 
+  it('writes OSC sequence directly to target tty path when provided', () => {
+    const openedPaths: string[] = [];
+    const writtenData: string[] = [];
+    let closed = false;
+
+    setTerminalTitle('OpenCode', 'ses_123456789abc', {
+      ttyPath: '/dev/ttys042',
+      openSync: (p) => {
+        openedPaths.push(p);
+        return 99;
+      },
+      writeSync: (fd, data) => {
+        writtenData.push(data);
+        return data.length;
+      },
+      closeSync: (fd) => {
+        closed = true;
+      }
+    });
+
+    assert.deepStrictEqual(openedPaths, ['/dev/ttys042']);
+    assert.deepStrictEqual(writtenData, ['\x1b]0;OpenCode [789abc]\x07']);
+    assert.strictEqual(closed, true);
+  });
+
   it('does not register non-session IDs (per_, msg_, part_, call_) as fake sessions', (t, done) => {
     const startedSessions: string[] = [];
 
