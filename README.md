@@ -12,7 +12,7 @@ Agent HUD is a lightweight, high-performance native macOS menu bar app that obse
 ---
 
 <p align="center">
-  <img src="assets/preview.jpg" alt="Agent HUD Preview" width="480" />
+  <img src="assets/preview.jpg" alt="Agent HUD Preview" width="720" />
 </p>
 
 ---
