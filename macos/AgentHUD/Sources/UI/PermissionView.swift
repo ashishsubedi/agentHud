@@ -6,30 +6,32 @@ struct PermissionView: View {
     var projectPath: String? = nil
     var agent: String? = nil
     var isActivatable: Bool = false
+    var scale: CGFloat = 1.0
     var onActivate: (() -> Void)? = nil
     var onResolve: ((PermissionDecision) -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8 * scale) {
+            // Optional Session Header
             if let sessionDisplayName, !sessionDisplayName.isEmpty {
-                let header = HStack(spacing: 6) {
+                let header = HStack(spacing: 6 * scale) {
                     Circle()
                         .fill(Color.green)
-                        .frame(width: 8, height: 8)
+                        .frame(width: 8 * scale, height: 8 * scale)
                     Text(sessionDisplayName)
-                        .font(.caption.bold())
+                        .font(.system(size: 11 * scale, weight: .bold))
                     if let agent, !agent.isEmpty {
                         Text(agent)
-                            .font(.caption2)
+                            .font(.system(size: 9.5 * scale, weight: .semibold))
                             .foregroundColor(.secondary)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
+                            .padding(.horizontal, 5 * scale)
+                            .padding(.vertical, 1.5 * scale)
                             .background(Color.primary.opacity(0.06))
-                            .cornerRadius(4)
+                            .cornerRadius(4 * scale)
                     }
                     if let projectPath, !projectPath.isEmpty {
                         Text(projectPath)
-                            .font(.caption2)
+                            .font(.system(size: 9.5 * scale))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -51,77 +53,93 @@ struct PermissionView: View {
                 }
             }
 
-            HStack {
+            // Hero-style Warning Header
+            HStack(spacing: 6 * scale) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
-                Text(request.tool)
-                    .font(.headline)
+                    .foregroundColor(.yellow)
+                    .font(.system(size: 13 * scale, weight: .semibold))
+                Text("Permission Request")
+                    .font(.system(size: 13 * scale, weight: .bold))
+                    .foregroundColor(.primary)
                 Spacer()
-                Text("Permission Required")
-                    .font(.caption)
+                Text("tool: \(request.tool)")
+                    .font(.system(size: 11 * scale, weight: .medium, design: .monospaced))
                     .foregroundColor(.secondary)
             }
 
-            if let description = request.description, !description.isEmpty {
+            if let description = request.description, !description.isEmpty, description != request.command {
                 Text(description)
-                    .font(.subheadline)
+                    .font(.system(size: 11.5 * scale))
                     .foregroundColor(.secondary)
             }
 
+            // Monospaced Command Code Box
             if let command = request.command, !command.isEmpty {
                 Text(command)
-                    .font(.system(.caption, design: .monospaced))
-                    .padding(8)
+                    .font(.system(size: 11.5 * scale, weight: .medium, design: .monospaced))
+                    .foregroundColor(.primary.opacity(0.95))
+                    .padding(8 * scale)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.primary.opacity(0.05))
-                    .cornerRadius(6)
+                    .background(Color.black.opacity(0.35))
+                    .cornerRadius(6 * scale)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6 * scale)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+                    )
             }
 
             if let workingDir = request.workingDirectory, !workingDir.isEmpty {
-                HStack(spacing: 4) {
+                HStack(spacing: 4 * scale) {
                     Image(systemName: "folder")
-                        .font(.caption)
+                        .font(.system(size: 10 * scale))
                     Text(workingDir)
-                        .font(.caption)
+                        .font(.system(size: 10 * scale))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
                 .foregroundColor(.secondary)
             }
 
-            HStack(spacing: 12) {
-                Button(role: .cancel) {
-                    onResolve?(.deny)
-                } label: {
-                    Text("Deny")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-
-                Button {
-                    onResolve?(.always)
-                } label: {
-                    Text("Always")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-
+            // Action Buttons Row
+            HStack(spacing: 8 * scale) {
                 Button {
                     onResolve?(.approve)
                 } label: {
                     Text("Approve")
+                        .font(.system(size: 12 * scale, weight: .semibold))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+
+                Button(role: .cancel) {
+                    onResolve?(.deny)
+                } label: {
+                    Text("Deny")
+                        .font(.system(size: 12 * scale, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+
+                Button {
+                    onResolve?(.always)
+                } label: {
+                    Text("Always Allow")
+                        .font(.system(size: 12 * scale, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
             }
-            .padding(.top, 4)
+            .padding(.top, 4 * scale)
         }
-        .padding(12)
-        .background(Color.orange.opacity(0.08))
-        .cornerRadius(8)
+        .padding(12 * scale)
+        .background(Color(NSColor.controlBackgroundColor).opacity(0.55))
+        .cornerRadius(10 * scale)
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.orange.opacity(0.2), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10 * scale)
+                .stroke(Color.white.opacity(0.1), lineWidth: 0.75)
         )
     }
 }

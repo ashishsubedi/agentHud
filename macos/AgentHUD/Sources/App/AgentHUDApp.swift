@@ -175,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let panel = NSPanel(
             contentRect: .zero,
-            styleMask: [.titled, .utilityWindow],
+            styleMask: [.titled, .utilityWindow, .resizable],
             backing: .buffered,
             defer: false
         )
@@ -186,6 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.contentViewController = hosting
+        panel.minSize = NSSize(width: HUDView.floatMinWidth, height: HUDView.floatMinHeight)
+        panel.maxSize = NSSize(width: HUDView.floatMaxWidth, height: HUDView.floatMaxHeight)
         panel.setContentSize(HUDView.clampedSize(idealHeight: HUDView.floatMinHeight, isFloating: true))
         return panel
     }

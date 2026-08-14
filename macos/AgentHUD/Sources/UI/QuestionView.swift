@@ -6,6 +6,7 @@ struct QuestionView: View {
     var projectPath: String? = nil
     var agent: String? = nil
     var isActivatable: Bool = false
+    var scale: CGFloat = 1.0
     var onActivate: (() -> Void)? = nil
     var onResolve: ((QuestionDecision, [[String]]) -> Void)?
 
@@ -30,26 +31,26 @@ struct QuestionView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8 * scale) {
             if let sessionDisplayName, !sessionDisplayName.isEmpty {
-                let header = HStack(spacing: 6) {
+                let header = HStack(spacing: 6 * scale) {
                     Circle()
                         .fill(Color.blue)
-                        .frame(width: 8, height: 8)
+                        .frame(width: 8 * scale, height: 8 * scale)
                     Text(sessionDisplayName)
-                        .font(.caption.bold())
+                        .font(.system(size: 11 * scale, weight: .bold))
                     if let agent, !agent.isEmpty {
                         Text(agent)
-                            .font(.caption2)
+                            .font(.system(size: 9.5 * scale, weight: .semibold))
                             .foregroundColor(.secondary)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
+                            .padding(.horizontal, 5 * scale)
+                            .padding(.vertical, 1.5 * scale)
                             .background(Color.primary.opacity(0.06))
-                            .cornerRadius(4)
+                            .cornerRadius(4 * scale)
                     }
                     if let projectPath, !projectPath.isEmpty {
                         Text(projectPath)
-                            .font(.caption2)
+                            .font(.system(size: 9.5 * scale))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -71,22 +72,24 @@ struct QuestionView: View {
                 }
             }
 
-            HStack {
+            HStack(spacing: 6 * scale) {
                 Image(systemName: "questionmark.bubble.fill")
                     .foregroundColor(.blue)
-                Text("Question")
-                    .font(.headline)
+                    .font(.system(size: 13 * scale, weight: .semibold))
+                Text("Clarification Prompt")
+                    .font(.system(size: 13 * scale, weight: .bold))
+                    .foregroundColor(.primary)
                 Spacer()
-                Text("Awaiting Answer")
-                    .font(.caption)
+                Text("Awaiting Response")
+                    .font(.system(size: 11 * scale))
                     .foregroundColor(.secondary)
             }
 
             ForEach(request.questions.indices, id: \.self) { index in
                 let item = request.questions[index]
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4 * scale) {
                     Text(item.header.isEmpty ? item.question : "\(item.header) — \(item.question)")
-                        .font(.subheadline.bold())
+                        .font(.system(size: 12 * scale, weight: .semibold))
 
                     if item.multiple {
                         ForEach(item.options) { option in
@@ -103,6 +106,7 @@ struct QuestionView: View {
                                 }
                             ))
                             .toggleStyle(.checkbox)
+                            .font(.system(size: 11.5 * scale))
                         }
                     } else if !item.options.isEmpty {
                         Picker("", selection: Binding(
@@ -115,6 +119,7 @@ struct QuestionView: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.radioGroup)
+                        .font(.system(size: 11.5 * scale))
                     }
 
                     if item.custom {
@@ -123,35 +128,38 @@ struct QuestionView: View {
                             set: { customTexts[index] = $0 }
                         ))
                         .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11.5 * scale))
                     }
                 }
             }
 
-            HStack(spacing: 12) {
-                Button(role: .cancel) {
-                    onResolve?(.reject, [])
-                } label: {
-                    Text("Dismiss")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-
+            HStack(spacing: 8 * scale) {
                 Button {
                     onResolve?(.answer, answers())
                 } label: {
                     Text("Answer")
+                        .font(.system(size: 12 * scale, weight: .semibold))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+
+                Button(role: .cancel) {
+                    onResolve?(.reject, [])
+                } label: {
+                    Text("Dismiss")
+                        .font(.system(size: 12 * scale, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
             }
-            .padding(.top, 4)
+            .padding(.top, 4 * scale)
         }
-        .padding(12)
-        .background(Color.blue.opacity(0.06))
-        .cornerRadius(8)
+        .padding(12 * scale)
+        .background(Color(NSColor.controlBackgroundColor).opacity(0.55))
+        .cornerRadius(10 * scale)
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.blue.opacity(0.2), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10 * scale)
+                .stroke(Color.blue.opacity(0.2), lineWidth: 0.75)
         )
     }
 }

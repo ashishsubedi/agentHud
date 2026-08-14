@@ -15,10 +15,12 @@ struct HUDView: View {
 
     static let hudWidth: CGFloat = 360
     static let floatWidth: CGFloat = 420
+    static let floatMinWidth: CGFloat = 320
+    static let floatMaxWidth: CGFloat = 760
     static let minHeight: CGFloat = 260
     static let floatMinHeight: CGFloat = 340
     static let maxHeight: CGFloat = max(minHeight, (NSScreen.main?.visibleFrame.height ?? 900) / 2)
-    static let floatMaxHeight: CGFloat = max(floatMinHeight, (NSScreen.main?.visibleFrame.height ?? 900) * 0.65)
+    static let floatMaxHeight: CGFloat = max(floatMinHeight, (NSScreen.main?.visibleFrame.height ?? 900) * 0.75)
 
     var currentWidth: CGFloat {
         isFloating ? Self.floatWidth : Self.hudWidth
@@ -59,159 +61,170 @@ struct HUDView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                // Header Bar
-                HStack(spacing: 8) {
-                    Image(systemName: store.statusIconName)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(pendingPermissions.isEmpty && pendingQuestions.isEmpty ? .primary : .orange)
-                    Text("Agent HUD")
-                        .font(.system(size: 13.5, weight: .bold))
+        GeometryReader { geo in
+            let scale: CGFloat = isFloating ? max(0.85, min(1.35, geo.size.width / 420.0)) : 1.0
 
-                    Spacer()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12 * scale) {
+                    // Header Bar
+                    HStack(spacing: 8 * scale) {
+                        Image(systemName: store.statusIconName)
+                            .font(.system(size: 15 * scale, weight: .semibold))
+                            .foregroundColor(pendingPermissions.isEmpty && pendingQuestions.isEmpty ? .primary : .orange)
+                        Text("Agent HUD")
+                            .font(.system(size: 14 * scale, weight: .bold))
 
-                    // Activity detail toggle button
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.15)) {
-                            showActivityDetails.toggle()
-                        }
-                    } label: {
-                        Image(systemName: showActivityDetails ? "text.badge.minus" : "text.badge.plus")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(showActivityDetails ? .accentColor : .secondary)
-                            .padding(4)
-                            .background(showActivityDetails ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
-                    }
-                    .buttonStyle(.plain)
-                    .help(showActivityDetails ? "Hide activity details" : "Show activity details")
+                        Spacer()
 
-                    // Float / Pin toggle button
-                    if let onToggleFloat {
+                        // Activity detail toggle button
                         Button {
-                            onToggleFloat()
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                showActivityDetails.toggle()
+                            }
                         } label: {
-                            Image(systemName: isFloating ? "pin.fill" : "pin")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(isFloating ? .accentColor : .secondary)
-                                .padding(4)
-                                .background(isFloating ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                            Image(systemName: showActivityDetails ? "text.badge.minus" : "text.badge.plus")
+                                .font(.system(size: 11 * scale, weight: .medium))
+                                .foregroundColor(showActivityDetails ? .accentColor : .secondary)
+                                .padding(5 * scale)
+                                .background(showActivityDetails ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
+                                .clipShape(RoundedRectangle(cornerRadius: 5 * scale))
                         }
                         .buttonStyle(.plain)
-                        .help(isFloating ? "Unpin floating window" : "Float window on top")
+                        .help(showActivityDetails ? "Hide activity details" : "Show activity details")
+
+                        // Float / Pin toggle button
+                        if let onToggleFloat {
+                            Button {
+                                onToggleFloat()
+                            } label: {
+                                Image(systemName: isFloating ? "pin.fill" : "pin")
+                                    .font(.system(size: 11 * scale, weight: .medium))
+                                    .foregroundColor(isFloating ? .accentColor : .secondary)
+                                    .padding(5 * scale)
+                                    .background(isFloating ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
+                                    .clipShape(RoundedRectangle(cornerRadius: 5 * scale))
+                            }
+                            .buttonStyle(.plain)
+                            .help(isFloating ? "Unpin floating window" : "Float window on top")
+                        }
+
+                        // Close button (Floating mode only)
+                        if isFloating, let onCloseFloat {
+                            Button {
+                                onCloseFloat()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 13 * scale))
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Close floating HUD")
+                        }
+                    }
+                    .padding(.bottom, 2)
+
+                    // Pending questions (top priority)
+                    if !pendingQuestions.isEmpty {
+                        VStack(alignment: .leading, spacing: 8 * scale) {
+                            ForEach(pendingQuestions) { request in
+                                let session = store.sessions[request.sessionId]
+                                QuestionView(
+                                    request: request,
+                                    sessionDisplayName: session?.displayName ?? request.sessionId,
+                                    projectPath: session?.projectPath,
+                                    agent: session?.agent,
+                                    isActivatable: session?.activationContext != nil,
+                                    scale: scale,
+                                    onActivate: {
+                                        if let onActivateSession {
+                                            onActivateSession(request.sessionId)
+                                        }
+                                    }
+                                ) { decision, answers in
+                                    if let onResolveQuestion {
+                                        onResolveQuestion(request.questionId, decision, answers)
+                                    } else {
+                                        _ = store.resolveQuestion(id: request.questionId, decision: decision, answers: answers)
+                                    }
+                                }
+                            }
+                        }
+
+                        Divider()
                     }
 
-                    // Close button (Floating mode only)
-                    if isFloating, let onCloseFloat {
-                        Button {
-                            onCloseFloat()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 13))
+                    // Pending permissions (top priority)
+                    if !pendingPermissions.isEmpty {
+                        VStack(alignment: .leading, spacing: 8 * scale) {
+                            ForEach(pendingPermissions) { request in
+                                let session = store.sessions[request.sessionId]
+                                PermissionView(
+                                    request: request,
+                                    sessionDisplayName: session?.displayName ?? request.sessionId,
+                                    projectPath: session?.projectPath,
+                                    agent: session?.agent,
+                                    isActivatable: session?.activationContext != nil,
+                                    scale: scale,
+                                    onActivate: {
+                                        if let onActivateSession {
+                                            onActivateSession(request.sessionId)
+                                        }
+                                    }
+                                ) { decision in
+                                    if let onResolve {
+                                        onResolve(request.permissionId, decision)
+                                    } else {
+                                        store.resolvePermission(id: request.permissionId, decision: decision)
+                                    }
+                                }
+                            }
+                        }
+
+                        Divider()
+                    }
+
+                    // Sessions list or Empty state
+                    if store.sessions.isEmpty {
+                        VStack(spacing: 6 * scale) {
+                            Image(systemName: "terminal")
+                                .font(.system(size: 20 * scale))
+                                .foregroundColor(.secondary.opacity(0.5))
+                                .padding(.top, 8 * scale)
+                            Text("No active agent sessions")
+                                .font(.system(size: 12 * scale))
                                 .foregroundColor(.secondary)
                         }
-                        .buttonStyle(.plain)
-                        .help("Close floating HUD")
-                    }
-                }
-                .padding(.bottom, 2)
-
-                // Pending questions (top priority, §60.9)
-                if !pendingQuestions.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(pendingQuestions) { request in
-                            let session = store.sessions[request.sessionId]
-                            QuestionView(
-                                request: request,
-                                sessionDisplayName: session?.displayName ?? request.sessionId,
-                                projectPath: session?.projectPath,
-                                agent: session?.agent,
-                                isActivatable: session?.activationContext != nil,
-                                onActivate: {
-                                    if let onActivateSession {
-                                        onActivateSession(request.sessionId)
-                                    }
-                                }
-                            ) { decision, answers in
-                                if let onResolveQuestion {
-                                    onResolveQuestion(request.questionId, decision, answers)
-                                } else {
-                                    _ = store.resolveQuestion(id: request.questionId, decision: decision, answers: answers)
-                                }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 16 * scale)
+                    } else {
+                        SessionListView(
+                            sessions: orderedSessions,
+                            showDetails: showActivityDetails,
+                            scale: scale,
+                            onActivate: onActivateSession.map { activate in
+                                { session in activate(session.sessionId) }
                             }
-                        }
+                        )
                     }
-
-                    Divider()
                 }
-
-                // Pending permissions (top priority)
-                if !pendingPermissions.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(pendingPermissions) { request in
-                            let session = store.sessions[request.sessionId]
-                            PermissionView(
-                                request: request,
-                                sessionDisplayName: session?.displayName ?? request.sessionId,
-                                projectPath: session?.projectPath,
-                                agent: session?.agent,
-                                isActivatable: session?.activationContext != nil,
-                                onActivate: {
-                                    if let onActivateSession {
-                                        onActivateSession(request.sessionId)
-                                    }
-                                }
-                            ) { decision in
-                                if let onResolve {
-                                    onResolve(request.permissionId, decision)
-                                } else {
-                                    store.resolvePermission(id: request.permissionId, decision: decision)
-                                }
-                            }
-                        }
+                .padding(14 * scale)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    GeometryReader { innerGeo in
+                        Color.clear.preference(key: ContentHeightKey.self, value: innerGeo.size.height)
                     }
-
-                    Divider()
-                }
-
-                // Sessions list or Empty state
-                if store.sessions.isEmpty {
-                    VStack(spacing: 6) {
-                        Image(systemName: "terminal")
-                            .font(.system(size: 20))
-                            .foregroundColor(.secondary.opacity(0.5))
-                            .padding(.top, 8)
-                        Text("No active agent sessions")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 16)
-                } else {
-                    SessionListView(
-                        sessions: orderedSessions,
-                        showDetails: showActivityDetails,
-                        onActivate: onActivateSession.map { activate in
-                            { session in activate(session.sessionId) }
-                        }
-                    )
-                }
+                )
             }
-            .padding(14)
-            .frame(width: currentWidth)
-            .background(
-                GeometryReader { geo in
-                    Color.clear.preference(key: ContentHeightKey.self, value: geo.size.height)
-                }
-            )
         }
         .onPreferenceChange(ContentHeightKey.self) { height in
             guard let next = Self.nextHeight(current: contentHeight, contentHeight: height, isFloating: isFloating) else { return }
             contentHeight = next
             onHeightChange?(next)
         }
-        .frame(width: currentWidth, height: contentHeight)
+        .frame(width: isFloating ? nil : currentWidth, height: isFloating ? nil : contentHeight)
+        .frame(minWidth: isFloating ? Self.floatMinWidth : nil,
+               maxWidth: isFloating ? Self.floatMaxWidth : nil,
+               minHeight: isFloating ? Self.floatMinHeight : nil,
+               maxHeight: isFloating ? Self.floatMaxHeight : nil)
     }
 }
