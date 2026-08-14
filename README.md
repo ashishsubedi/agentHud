@@ -22,10 +22,21 @@ Agent HUD is a lightweight, high-performance native macOS menu bar app that obse
 - **⚡ Zero External Dependencies**: Built entirely with Swift standard library, AppKit, and SwiftUI on macOS; pure TypeScript standard library for agent adapters.
 - **🛡️ Native Permission Gate**: Approve, deny, or configure "always allow" policies for dangerous tool calls and terminal commands with a clean native UI.
 - **💬 Interactive Question Prompts**: Answer multi-choice and free-text clarification questions asked by agents directly from the HUD or native macOS notifications.
-- **🎯 Exact 2-Phase Substrate Navigation**: Click any active session or permission request card to jump directly to its exact workspace, tab, and pane across **Ghostty**, **Herdr**, **tmux**, and **iTerm2**.
+- **🎯 1-Click Terminal Navigation**: Click any active session or permission request card to jump directly to its exact workspace, tab, and pane.
 - **🪟 Resizable Floating Window & Dynamic Scaling**: Pin the HUD as a floating utility window above your workspace and resize it freely—typography and layout fluidly scale with the window.
 - **🔒 Privacy & Local-First**: 100% in-memory volatile state. Zero databases, zero telemetry, zero analytics, and zero external network calls.
 - **🔔 Actionable System Notifications**: Review permissions and answer agent questions directly from native macOS notification banners without context-switching.
+
+---
+
+## 🖥️ Terminal & Multiplexer Support
+
+Agent HUD integrates with your terminal setup to bring the right agent session into focus automatically:
+
+- **[Ghostty](https://ghostty.org/) (Recommended)**: Best-in-class experience on macOS. Agent HUD uses direct PTY tagging and native AppleScript to navigate to the exact tab and window seamlessly.
+- **[Herdr](https://github.com/ashishsubedi/herdr)**: Full support for multi-workspace and multi-tab project environments (`herdr workspace focus` & `herdr tab focus`).
+- **[tmux](https://github.com/tmux/tmux)**: Automatically selects and focuses the target tmux window and pane (`tmux select-window` & `tmux select-pane`).
+- **iTerm2 & Apple Terminal**: Native tab matching and window foregrounding.
 
 ---
 
@@ -103,7 +114,7 @@ Agent HUD follows a clean, decoupled client-server architecture over Unix Domain
 ```text
 ┌─────────────────────────────────────────────────────────┐
 │                    Terminal Substrates                  │
-│       Ghostty  •  Herdr  •  tmux  •  iTerm2             │
+│       Ghostty (Recommended) • Herdr • tmux • iTerm2     │
 └──────────────────────────┬──────────────────────────────┘
                            │
              ┌─────────────┴─────────────┐
@@ -123,16 +134,9 @@ Agent HUD follows a clean, decoupled client-server architecture over Unix Domain
      │      • POSIX Socket Server               │
      │      • In-Memory Session Store           │
      │      • SwiftUI MenuBarExtra UI           │
-     │      • 2-Phase Substrate Navigation      │
+     │      • Substrate Navigation Engine       │
      └──────────────────────────────────────────┘
 ```
-
-### Exact Terminal Navigation (2-Phase)
-1. **Phase 1 (Host Window Foregrounding)**: Brings the host application (`Ghostty.app`, `iTerm.app`, `Terminal.app`) into focus via `NSRunningApplication`.
-2. **Phase 1.5 (Tab Selection)**: Matches the specific terminal tab via direct PTY title projection (`/dev/ttys00X`) or AppleScript tab search.
-3. **Phase 2 (Substrate Focusing)**: If running inside a multiplexer, switches the internal pane:
-   - **Herdr**: `herdr workspace focus <ws_id>` && `herdr tab focus <tab_id>`
-   - **tmux**: `tmux select-window -t <pane>` && `tmux select-pane -t <pane>`
 
 ---
 
@@ -153,6 +157,31 @@ npm test
 cd integrations/agy
 npm test
 ```
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome! Whether you are adding support for a new AI agent, improving terminal substrate navigation, or polishing the macOS UI, we'd love your help.
+
+### Ground Rules
+1. **Zero Third-Party Dependencies**: The Swift application and TypeScript adapters use only the standard library and native OS APIs.
+2. **Test-Driven Development (TDD)**: Every feature or bug fix must be accompanied by comprehensive tests. Run the full test suite before submitting a pull request.
+3. **Agent-Agnostic Swift Core**: Agent-specific logic belongs in `integrations/`, keeping the Swift macOS app modular and lightweight.
+
+### Development Workflow
+1. Fork the repository and create a feature branch:
+   ```bash
+   git checkout -b feat/your-feature-name
+   ```
+2. Write tests and implement your changes.
+3. Ensure all tests pass:
+   ```bash
+   (cd macos/AgentHUD && swift test)
+   (cd integrations/opencode && npm test)
+   (cd integrations/agy && npm test)
+   ```
+4. Commit using conventional commit format (`feat: ...`, `fix: ...`, `docs: ...`) and open a Pull Request!
 
 ---
 
