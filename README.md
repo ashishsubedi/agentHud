@@ -34,7 +34,7 @@ Agent HUD is a lightweight, high-performance native macOS menu bar app that obse
 Agent HUD integrates with your terminal setup to bring the right agent session into focus automatically:
 
 - **[Ghostty](https://ghostty.org/) (Recommended)**: Best-in-class experience on macOS. Agent HUD uses direct PTY tagging and native AppleScript to navigate to the exact tab and window seamlessly.
-- **[Herdr](https://github.com/ashishsubedi/herdr)**: Full support for multi-workspace and multi-tab project environments (`herdr workspace focus` & `herdr tab focus`).
+- **[Herdr](https://herdr.dev/)**: Full support for multi-workspace and multi-tab project environments (`herdr workspace focus` & `herdr tab focus`).
 - **[tmux](https://github.com/tmux/tmux)**: Automatically selects and focuses the target tmux window and pane (`tmux select-window` & `tmux select-pane`).
 - **iTerm2 & Apple Terminal**: Native tab matching and window foregrounding.
 

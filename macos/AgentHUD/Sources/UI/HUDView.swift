@@ -92,33 +92,38 @@ struct HUDView: View {
                         .buttonStyle(.plain)
                         .help(showActivityDetails ? "Hide activity details" : "Show activity details")
 
-                        // Float / Pin toggle button
-                        if let onToggleFloat {
-                            Button {
-                                onToggleFloat()
-                            } label: {
-                                Image(systemName: isFloating ? "pin.fill" : "pin")
-                                    .font(.system(size: 11 * scale, weight: .medium))
-                                    .foregroundColor(isFloating ? .accentColor : .secondary)
-                                    .padding(5 * scale)
-                                    .background(isFloating ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
-                                    .clipShape(RoundedRectangle(cornerRadius: 5 * scale))
+                        if isFloating {
+                            // Close button in floating mode (placed beside plus button)
+                            if let onCloseFloat {
+                                Button {
+                                    onCloseFloat()
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 11 * scale, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                        .padding(5 * scale)
+                                        .background(Color.primary.opacity(0.04))
+                                        .clipShape(RoundedRectangle(cornerRadius: 5 * scale))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Close floating HUD")
                             }
-                            .buttonStyle(.plain)
-                            .help(isFloating ? "Unpin floating window" : "Float window on top")
-                        }
-
-                        // Close button (Floating mode only)
-                        if isFloating, let onCloseFloat {
-                            Button {
-                                onCloseFloat()
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 13 * scale))
-                                    .foregroundColor(.secondary)
+                        } else {
+                            // Float / Pin toggle button in popover mode
+                            if let onToggleFloat {
+                                Button {
+                                    onToggleFloat()
+                                } label: {
+                                    Image(systemName: "pin")
+                                        .font(.system(size: 11 * scale, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                        .padding(5 * scale)
+                                        .background(Color.primary.opacity(0.04))
+                                        .clipShape(RoundedRectangle(cornerRadius: 5 * scale))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Float window on top")
                             }
-                            .buttonStyle(.plain)
-                            .help("Close floating HUD")
                         }
                     }
                     .padding(.bottom, 2)
