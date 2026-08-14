@@ -204,3 +204,14 @@ export function getGitBranch(projectPath: string): string | undefined {
     return undefined;
   }
 }
+
+export function setTerminalTitle(agent: string, sessionId: string, stream?: { write: (s: string) => boolean | void }) {
+  try {
+    const targetStream = stream || (typeof process !== 'undefined' ? process.stdout : undefined);
+    if (targetStream && typeof targetStream.write === 'function') {
+      const shortId = sessionId.length > 6 ? sessionId.slice(-6) : sessionId;
+      const title = `${agent} [${shortId}]`;
+      targetStream.write(`\x1b]0;${title}\x07`);
+    }
+  } catch {}
+}

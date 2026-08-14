@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { parseMessage, encodeMessage } from '../dist/protocol.js';
 import { AgentHUDClient } from '../dist/client.js';
 import { createAgentHUDAdapter } from '../dist/adapter.js';
-import { appNameFromComm, findTerminalAncestor, detectActivationContext, detectTerminalTarget } from '../dist/activation.js';
+import { appNameFromComm, findTerminalAncestor, detectActivationContext, detectTerminalTarget, setTerminalTitle } from '../dist/activation.js';
 import * as pluginMod from '../dist/index.js';
 
 describe('OpenCode Adapter', () => {
@@ -554,6 +554,17 @@ describe('OpenCode Adapter', () => {
         done();
       }, 50);
     });
+  });
+
+  it('sets terminal title with short sessionId via OSC sequence', () => {
+    let written = '';
+    const mockStream = {
+      write: (str: string) => {
+        written += str;
+      }
+    };
+    setTerminalTitle('OpenCode', 'ses_123456789abc', mockStream);
+    assert.strictEqual(written, '\x1b]0;OpenCode [789abc]\x07');
   });
 
   it('does not register non-session IDs (per_, msg_, part_, call_) as fake sessions', (t, done) => {

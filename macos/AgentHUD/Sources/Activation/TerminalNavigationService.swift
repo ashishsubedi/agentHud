@@ -133,23 +133,32 @@ public struct GhosttyNavigationStrategy: TerminalNavigationStrategy {
     }
 
     public func navigateHostTab(for session: AgentSession) throws {
-        var searchHints: [String] = []
+        let shortId = session.sessionId.count > 6 ? String(session.sessionId.suffix(6)) : session.sessionId
+
+        var nameHints: [String] = []
         if session.activationContext?.terminalTarget?.kind == .herdr {
-            searchHints = ["herdr"]
+            nameHints = ["herdr"]
         } else if session.activationContext?.terminalTarget?.kind == .tmux {
-            searchHints = ["tmux"]
+            nameHints = ["tmux"]
         } else if session.agent.lowercased() == "opencode" {
-            searchHints = ["OpenCode", "opencode"]
+            nameHints = ["OpenCode", "opencode"]
         } else if session.agent.lowercased() == "agy" {
-            searchHints = ["agy", "Antigravity", "antigravity"]
+            nameHints = ["AGY", "agy", "Antigravity", "antigravity"]
         } else if !session.displayName.isEmpty {
-            searchHints = [session.displayName]
+            nameHints = [session.displayName]
         }
 
-        try navigateWithHints(nameHints: searchHints, workingDirectory: session.projectPath)
+        try navigateWithHints(sessionTag: shortId, nameHints: nameHints, workingDirectory: session.projectPath)
     }
 
-    private func navigateWithHints(nameHints: [String], workingDirectory: String?) throws {
+    private func navigateWithHints(sessionTag: String? = nil, nameHints: [String], workingDirectory: String?) throws {
+        let tagCheck: String
+        if let tag = sessionTag, !tag.isEmpty {
+            tagCheck = "if (name of t as string) contains \"\(tag)\" then\nselect tab t\nactivate window w\nreturn\nend if"
+        } else {
+            tagCheck = ""
+        }
+
         let nameChecks = nameHints.map { "(name of t as string) contains \"\($0)\"" }.joined(separator: " or ")
         let dirCondition: String
         if let dir = workingDirectory, !dir.isEmpty {
@@ -161,14 +170,23 @@ public struct GhosttyNavigationStrategy: TerminalNavigationStrategy {
         let script = """
         tell application "Ghostty"
             activate
-            -- Pass 1: Match by specific name hints across all tabs
+            -- Pass 1: Match by exact session ID tag
+            \(tagCheck.isEmpty ? "" : """
+            repeat with w in windows
+                repeat with t in tabs of w
+                    \(tagCheck)
+                end repeat
+            end repeat
+            """)
+
+            -- Pass 2: Match by specific agent name hints across all tabs
             repeat with w in windows
                 repeat with t in tabs of w
                     \(nameChecks.isEmpty ? "" : "if " + nameChecks + " then\nselect tab t\nactivate window w\nreturn\nend if")
                 end repeat
             end repeat
 
-            -- Pass 2: Fall back to working directory match
+            -- Pass 3: Fall back to working directory match
             repeat with w in windows
                 repeat with t in tabs of w
                     repeat with term in terminals of t

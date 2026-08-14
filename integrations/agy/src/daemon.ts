@@ -1,7 +1,7 @@
 import { createConnection, Socket } from 'node:net';
 import path from 'node:path';
 import { homedir } from 'node:os';
-import { detectActivationContext, getGitBranch } from './activation.js';
+import { detectActivationContext, getGitBranch, setTerminalTitle } from './activation.js';
 
 export interface AgySessionParams {
   conversationId: string;
@@ -96,6 +96,7 @@ export async function ensureAgySession(params: AgySessionParams): Promise<AgySes
                 activationContext
               }
             };
+            setTerminalTitle('AGY', params.conversationId);
             client.write(JSON.stringify(sessionStartMsg) + '\n');
 
             handle = {

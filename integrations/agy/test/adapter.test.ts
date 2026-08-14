@@ -275,6 +275,18 @@ describe('AGY Adapter', () => {
     }
   });
 
+  it('sets terminal title with short sessionId via OSC sequence', async () => {
+    const { setTerminalTitle } = await import('../dist/activation.js');
+    let written = '';
+    const mockStream = {
+      write: (str: string) => {
+        written += str;
+      }
+    };
+    setTerminalTitle('AGY', 'conv_123456789abc', mockStream);
+    assert.strictEqual(written, '\x1b]0;AGY [789abc]\x07');
+  });
+
   describe('detectTerminalTarget (agy)', () => {
     it('detects Herdr pane target from environment variables', async () => {
       const { detectTerminalTarget } = await import('../dist/activation.js');

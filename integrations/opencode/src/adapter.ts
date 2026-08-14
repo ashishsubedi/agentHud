@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { AgentHUDClient } from './client.js';
-import { detectActivationContext } from './activation.js';
+import { detectActivationContext, setTerminalTitle } from './activation.js';
 
 export interface OpenCodePluginInput {
   client: {
@@ -170,8 +170,11 @@ export function createAgentHUDAdapter(
     const isNew = currentSessionId !== sessionId;
     currentSessionId = sessionId;
 
-    if (isNew && hudClient.connected) {
-      hudClient.sendSessionStarted(sessionId, projectPath, displayName, getGitBranch(projectPath), activationContext);
+    if (isNew) {
+      setTerminalTitle('OpenCode', sessionId);
+      if (hudClient.connected) {
+        hudClient.sendSessionStarted(sessionId, projectPath, displayName, getGitBranch(projectPath), activationContext);
+      }
     }
   }
 

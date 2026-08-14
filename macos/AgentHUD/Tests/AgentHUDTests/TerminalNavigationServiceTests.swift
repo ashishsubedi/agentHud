@@ -121,6 +121,34 @@ struct TerminalNavigationServiceTests {
         #expect(scriptExecuted?.contains("select tab t") == true)
     }
 
+    @Test func ghosttyStrategyPrioritizesSessionTagInPass1() throws {
+        var scriptExecuted: String?
+
+        let strategy = GhosttyNavigationStrategy(
+            runScript: { script in
+                scriptExecuted = script
+            }
+        )
+
+        let session = AgentSession(
+            sessionId: "ses_abc123456",
+            agent: "opencode",
+            displayName: "agentHud",
+            projectPath: "/tmp",
+            activationContext: SessionActivationContext(
+                application: "Ghostty",
+                pid: 1234,
+                terminalTarget: TerminalTarget(kind: .ghostty)
+            )
+        )
+
+        try strategy.navigateHostTab(for: session)
+
+        #expect(scriptExecuted != nil)
+        #expect(scriptExecuted?.contains("123456") == true)
+        #expect(scriptExecuted?.contains("Pass 1: Match by exact session ID tag") == true)
+    }
+
     @Test func twoPhaseActivationExecutesPhase1ThenPhase2() throws {
         var phase1Activated: pid_t?
         var phase2Navigated: TerminalTarget?
