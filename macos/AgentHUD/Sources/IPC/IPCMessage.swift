@@ -131,7 +131,6 @@ struct IPCMessage: Codable, Equatable, Sendable {
 
     static func decode(_ data: Data) throws -> IPCMessage {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(IPCMessage.self, from: data)
     }
 
@@ -140,7 +139,8 @@ struct IPCMessage: Codable, Equatable, Sendable {
         try container.encode(version, forKey: .version)
         try container.encode(id, forKey: .id)
         try container.encode(type.rawValue, forKey: .type)
-        try container.encode(timestamp, forKey: .timestamp)
+        let iso8601 = ISO8601DateFormatter()
+        try container.encode(iso8601.string(from: timestamp), forKey: .timestamp)
         try container.encode(agent, forKey: .agent)
         try container.encodeIfPresent(sessionId, forKey: .sessionId)
         switch payload {
@@ -180,11 +180,15 @@ struct IPCMessage: Codable, Equatable, Sendable {
         id = try stringField(.id, "id")
         agent = try stringField(.agent, "agent")
 
-        do { timestamp = try container.decode(Date.self, forKey: .timestamp) }
-        catch DecodingError.keyNotFound { throw IPCMessageError.missingField("timestamp") }
-        catch { throw IPCMessageError.malformedTimestamp }
-
-        let rawTimestamp = (try? container.decode(String.self, forKey: .timestamp)) ?? ""
+        guard container.contains(.timestamp) else {
+            throw IPCMessageError.missingField("timestamp")
+        }
+        let rawTimestamp: String
+        do {
+            rawTimestamp = try container.decode(String.self, forKey: .timestamp)
+        } catch {
+            throw IPCMessageError.malformedTimestamp
+        }
         let iso8601 = ISO8601DateFormatter()
         let iso8601Ms = ISO8601DateFormatter()
         iso8601Ms.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
