@@ -13,7 +13,7 @@ struct HUDViewTests {
     }
 
     @Test func hudViewStretchesToHalfScreenThenScrolls() {
-        let expected = max(HUDView.minHeight, (NSScreen.main?.visibleFrame.height ?? 900) / 2)
+        let expected = max(450, (NSScreen.main?.visibleFrame.height ?? 900) / 2)
         #expect(HUDView.maxHeight == expected)
         #expect(HUDView.maxHeight >= HUDView.minHeight)
         #expect(HUDView.hudWidth == 360)
@@ -24,8 +24,9 @@ struct HUDViewTests {
         #expect(small.height == HUDView.minHeight)
         #expect(small.width == HUDView.hudWidth)
 
-        let middle = HUDView.clampedSize(idealHeight: HUDView.maxHeight - 50)
-        #expect(middle.height == HUDView.maxHeight - 50)
+        let middleVal = (HUDView.minHeight + HUDView.maxHeight) / 2
+        let middle = HUDView.clampedSize(idealHeight: middleVal)
+        #expect(middle.height == middleVal)
 
         let large = HUDView.clampedSize(idealHeight: HUDView.maxHeight * 3)
         #expect(large.height == HUDView.maxHeight)
@@ -53,13 +54,14 @@ struct HUDViewTests {
         let oneIdleAgent = HUDView.nextHeight(current: 0, contentHeight: 180)
         #expect(oneIdleAgent == HUDView.minHeight)
 
-        let twoNotifications = HUDView.nextHeight(current: 320, contentHeight: HUDView.maxHeight - 40)
-        #expect(twoNotifications == HUDView.maxHeight - 40)
+        let middleVal = (HUDView.minHeight + HUDView.maxHeight) / 2
+        let twoNotifications = HUDView.nextHeight(current: 0, contentHeight: middleVal)
+        #expect(twoNotifications == middleVal)
 
-        let overflowing = HUDView.nextHeight(current: HUDView.maxHeight - 40, contentHeight: HUDView.maxHeight * 4)
+        let overflowing = HUDView.nextHeight(current: middleVal, contentHeight: HUDView.maxHeight * 4)
         #expect(overflowing == HUDView.maxHeight)
 
-        let unchanged = HUDView.nextHeight(current: 400, contentHeight: 400)
+        let unchanged = HUDView.nextHeight(current: middleVal, contentHeight: middleVal)
         #expect(unchanged == nil)
     }
 

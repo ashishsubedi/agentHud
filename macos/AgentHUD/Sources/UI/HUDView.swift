@@ -19,8 +19,8 @@ struct HUDView: View {
     static let floatMaxWidth: CGFloat = 760
     static let minHeight: CGFloat = 260
     static let floatMinHeight: CGFloat = 340
-    static let maxHeight: CGFloat = max(minHeight, (NSScreen.main?.visibleFrame.height ?? 900) / 2)
-    static let floatMaxHeight: CGFloat = max(floatMinHeight, (NSScreen.main?.visibleFrame.height ?? 900) * 0.75)
+    static let maxHeight: CGFloat = max(450, (NSScreen.main?.visibleFrame.height ?? 900) / 2)
+    static let floatMaxHeight: CGFloat = max(floatMinHeight + 100, (NSScreen.main?.visibleFrame.height ?? 900) * 0.75)
 
     var currentWidth: CGFloat {
         isFloating ? Self.floatWidth : Self.hudWidth
