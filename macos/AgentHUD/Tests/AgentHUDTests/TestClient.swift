@@ -4,7 +4,13 @@ import Foundation
 final class TestClient {
     let fd: Int32
 
+    private var isClosed = false
+
     init(fd: Int32) { self.fd = fd }
+    
+    deinit {
+        close()
+    }
 
     static func connect(to path: String) throws -> TestClient {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -64,5 +70,9 @@ final class TestClient {
         return nil
     }
 
-    func close() { Darwin.close(fd) }
+    func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        Darwin.close(fd)
+    }
 }

@@ -73,7 +73,10 @@ struct MultiSessionTests {
 
         // Disconnect mobile client (session 3)
         client3.close()
-        try await Task.sleep(nanoseconds: 150_000_000)
+        for _ in 0..<20 {
+            if store.sessions["ses_mobile"] == nil { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
 
         // Mobile session removed, backend and frontend sessions remain active
         #expect(store.sessions["ses_mobile"] == nil)
