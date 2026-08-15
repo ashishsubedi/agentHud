@@ -2,6 +2,7 @@
 
 **Native macOS Menu Bar HUD & Permission Gateway for Autonomous AI Coding Agents**
 
+[![CI](https://github.com/ashishsubedi/agentHud/actions/workflows/ci.yml/badge.svg)](https://github.com/ashishsubedi/agentHud/actions/workflows/ci.yml)
 [![macOS](https://img.shields.io/badge/macOS-13.0+-blue?logo=apple&style=flat-square)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0+-orange?logo=swift&style=flat-square)](https://www.swift.org/)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
